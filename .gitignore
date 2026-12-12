@@ -1,0 +1,68 @@
+# ==========================================
+# 1. Secrets, Environment & AWS Credentials
+# ==========================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+aws-exports.js
+amplifyconfiguration.json
+credentials.csv
+*secret*
+*credentials*
+
+# ==========================================
+# 2. AWS SAM / CloudFormation / Serverless
+# ==========================================
+.aws-sam/
+samconfig.toml
+packaged.yaml
+packaged-template.yaml
+.serverless/
+*.zip
+*.7z
+
+# ==========================================
+# 3. Node.js / React / Frontend (S3 Build)
+# ==========================================
+node_modules/
+dist/
+build/
+.vite/
+.next/
+out/
+coverage/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.eslintcache
+
+# ==========================================
+# 4. Python / Lambda Backend
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# ==========================================
+# 5. IDEs, OS & Hidden Heavy Folders (סעיף 09)
+# ==========================================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
