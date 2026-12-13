@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: TableFlow - Phase 1 DynamoDB Single-Table Setup
+Description: TableFlow Serverless Restaurant Reservation System Infrastructure
 
 Parameters:
   EnvironmentName:
@@ -9,14 +9,24 @@ Parameters:
       - dev
       - staging
       - prod
-    Description: Deployment environment name
+    Description: Environment name used as suffix for all AWS resources
+
+  LambdaCodeKey:
+    Type: String
+    Default: booking-lambda.zip
+    Description: S3 object key for the packaged BookingAndCapacityFunction zip file
 
 Resources:
+  # ==========================================
+  # 1. DynamoDB Single-Table Design
+  # ==========================================
   TableFlowData:
     Type: AWS::DynamoDB::Table
     Properties:
       TableName: !Sub 'TableFlowData-${EnvironmentName}'
       BillingMode: PAY_PER_REQUEST
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
       AttributeDefinitions:
         - AttributeName: PK
           AttributeType: S
@@ -52,17 +62,10 @@ Resources:
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
-      StreamSpecification:
-        StreamViewType: NEW_AND_OLD_IMAGES
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
-      Tags:
-        - Key: Project
-          Value: TableFlow
-        - Key: Environment
-          Value: !Ref EnvironmentName
 
-  # Implements: F-07
+  # ==========================================
+  # 2. Amazon Cognito Authentication & RBAC
+  # ==========================================
   TableFlowUserPool:
     Type: AWS::Cognito::UserPool
     Properties:
@@ -77,82 +80,184 @@ Resources:
           RequireUppercase: true
           RequireLowercase: true
           RequireNumbers: true
+          RequireSymbols: false
 
-  # Implements: F-07
   TableFlowUserPoolClient:
     Type: AWS::Cognito::UserPoolClient
     Properties:
-      UserPoolId: !Ref TableFlowUserPool
       ClientName: !Sub 'TableFlowWebClient-${EnvironmentName}'
+      UserPoolId: !Ref TableFlowUserPool
+      GenerateSecret: false
       ExplicitAuthFlows:
         - ALLOW_USER_PASSWORD_AUTH
         - ALLOW_USER_SRP_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
-      GenerateSecret: false
 
-  # Implements: F-07
   CustomersGroup:
     Type: AWS::Cognito::UserPoolGroup
     Properties:
-      UserPoolId: !Ref TableFlowUserPool
       GroupName: Customers
+      UserPoolId: !Ref TableFlowUserPool
+      Description: Regular restaurant customers
 
-  # Implements: F-07
   ManagersGroup:
     Type: AWS::Cognito::UserPoolGroup
     Properties:
-      UserPoolId: !Ref TableFlowUserPool
       GroupName: Managers
+      UserPoolId: !Ref TableFlowUserPool
+      Description: Restaurant managers and administrators
 
+  # ==========================================
+  # 3. Lambda Artifacts Storage
+  # ==========================================
   LambdaArtifactsBucket:
     Type: AWS::S3::Bucket
     Properties:
       BucketName: !Sub 'tableflow-artifacts-${EnvironmentName}-${AWS::AccountId}-${AWS::Region}'
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
-        IgnorePublicAcls: true
         BlockPublicPolicy: true
+        IgnorePublicAcls: true
         RestrictPublicBuckets: true
+
+  # ==========================================
+  # 4. IAM Role & Booking Lambda Function
+  # ==========================================
+  BookingLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'TableFlowBookingLambdaRole-${EnvironmentName}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DynamoDBTableAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                Resource:
+                  - !GetAtt TableFlowData.Arn
+                  - !Sub '${TableFlowData.Arn}/index/*'
+
+  BookingAndCapacityFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'TableFlow-BookingAndCapacity-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: booking_handler.lambda_handler
+      Role: !GetAtt BookingLambdaRole.Arn
+      Timeout: 10
+      MemorySize: 256
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref TableFlowData
+      Code:
+        S3Bucket: !Ref LambdaArtifactsBucket
+        S3Key: !Ref LambdaCodeKey
+
+  # ==========================================
+  # 5. HTTP API Gateway & Cognito JWT Authorizer
+  # ==========================================
+  TableFlowHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub 'TableFlowHttpApi-${EnvironmentName}'
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - OPTIONS
+
+  CognitoJwtAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      Name: CognitoJwtAuthorizer
+      ApiId: !Ref TableFlowHttpApi
+      AuthorizerType: JWT
+      IdentitySource:
+        - '$request.header.Authorization'
+      JwtConfiguration:
+        Issuer: !GetAtt TableFlowUserPool.ProviderURL
+        Audience:
+          - !Ref TableFlowUserPoolClient
+
+  BookingLambdaIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt BookingAndCapacityFunction.Arn
+      PayloadFormatVersion: '2.0'
+
+  HttpApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      StageName: '$default'
+      AutoDeploy: true
+
+  LambdaInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref BookingAndCapacityFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${TableFlowHttpApi}/*/*'
+
+  # Routes: F-01, F-02 (Public) & F-03 (Authenticated)
+  GetRestaurantRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'GET /restaurant'
+      Target: !Sub 'integrations/${BookingLambdaIntegration}'
+
+  GetAvailabilityRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'GET /availability'
+      Target: !Sub 'integrations/${BookingLambdaIntegration}'
+
+  PostReservationsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'POST /reservations'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+      Target: !Sub 'integrations/${BookingLambdaIntegration}'
 
 Outputs:
   TableName:
-    Description: Name of the DynamoDB table
     Value: !Ref TableFlowData
-    Export:
-      Name: !Sub '${AWS::StackName}-TableName'
-
-  TableArn:
-    Description: ARN of the DynamoDB table
-    Value: !GetAtt TableFlowData.Arn
-    Export:
-      Name: !Sub '${AWS::StackName}-TableArn'
-
-  TableStreamArn:
-    Description: ARN of the DynamoDB Stream
-    Value: !GetAtt TableFlowData.StreamArn
-    Export:
-      Name: !Sub '${AWS::StackName}-TableStreamArn'
-
   UserPoolId:
-    Description: ID of the Cognito User Pool
     Value: !Ref TableFlowUserPool
-    Export:
-      Name: !Sub '${AWS::StackName}-UserPoolId'
-
   UserPoolClientId:
-    Description: ID of the Cognito User Pool App Client
     Value: !Ref TableFlowUserPoolClient
-    Export:
-      Name: !Sub '${AWS::StackName}-UserPoolClientId'
-
-  UserPoolProviderUrl:
-    Description: Provider URL of the Cognito User Pool
-    Value: !GetAtt TableFlowUserPool.ProviderURL
-    Export:
-      Name: !Sub '${AWS::StackName}-UserPoolProviderUrl'
-
   ArtifactsBucketName:
-    Description: Name of the Lambda artifacts S3 bucket
     Value: !Ref LambdaArtifactsBucket
-    Export:
-      Name: !Sub '${AWS::StackName}-ArtifactsBucketName'
+  ApiEndpoint:
+    Value: !GetAtt TableFlowHttpApi.ApiEndpoint
