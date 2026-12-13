@@ -26,6 +26,10 @@ Resources:
           AttributeType: S
         - AttributeName: GSI1SK
           AttributeType: S
+        - AttributeName: GSI2PK
+          AttributeType: S
+        - AttributeName: GSI2SK
+          AttributeType: S
       KeySchema:
         - AttributeName: PK
           KeyType: HASH
@@ -40,6 +44,14 @@ Resources:
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
+        - IndexName: UserIndex
+          KeySchema:
+            - AttributeName: GSI2PK
+              KeyType: HASH
+            - AttributeName: GSI2SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
       StreamSpecification:
         StreamViewType: NEW_AND_OLD_IMAGES
       PointInTimeRecoverySpecification:
@@ -49,6 +61,58 @@ Resources:
           Value: TableFlow
         - Key: Environment
           Value: !Ref EnvironmentName
+
+  # Implements: F-07
+  TableFlowUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub 'TableFlowUsers-${EnvironmentName}'
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+
+  # Implements: F-07
+  TableFlowUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref TableFlowUserPool
+      ClientName: !Sub 'TableFlowWebClient-${EnvironmentName}'
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      GenerateSecret: false
+
+  # Implements: F-07
+  CustomersGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      UserPoolId: !Ref TableFlowUserPool
+      GroupName: Customers
+
+  # Implements: F-07
+  ManagersGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      UserPoolId: !Ref TableFlowUserPool
+      GroupName: Managers
+
+  LambdaArtifactsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'tableflow-artifacts-${EnvironmentName}-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
 
 Outputs:
   TableName:
@@ -68,3 +132,27 @@ Outputs:
     Value: !GetAtt TableFlowData.StreamArn
     Export:
       Name: !Sub '${AWS::StackName}-TableStreamArn'
+
+  UserPoolId:
+    Description: ID of the Cognito User Pool
+    Value: !Ref TableFlowUserPool
+    Export:
+      Name: !Sub '${AWS::StackName}-UserPoolId'
+
+  UserPoolClientId:
+    Description: ID of the Cognito User Pool App Client
+    Value: !Ref TableFlowUserPoolClient
+    Export:
+      Name: !Sub '${AWS::StackName}-UserPoolClientId'
+
+  UserPoolProviderUrl:
+    Description: Provider URL of the Cognito User Pool
+    Value: !GetAtt TableFlowUserPool.ProviderURL
+    Export:
+      Name: !Sub '${AWS::StackName}-UserPoolProviderUrl'
+
+  ArtifactsBucketName:
+    Description: Name of the Lambda artifacts S3 bucket
+    Value: !Ref LambdaArtifactsBucket
+    Export:
+      Name: !Sub '${AWS::StackName}-ArtifactsBucketName'

@@ -1,17 +1,28 @@
 
-## 3. REST API Contract
+## 3. API Contract — Amazon API Gateway HTTP API (v2)
+
+* **API type:** Amazon API Gateway **HTTP API (v2)** (`AWS::ApiGatewayV2::Api` in CloudFormation) — not REST API. Chosen for lower latency and ~70% lower cost compared to REST API.
+* **Authorization:** Native **Cognito JWT Authorizer** against the Amazon Cognito User Pool, with built-in **CORS** configuration. JWT claims (`sub`, `email`, `cognito:groups`) are forwarded natively to integrations/Lambdas.
+* **Authentication model (`F-06`, `F-07`):** Both customers and managers register/login via Cognito (groups: `Customers` = default for self-registered users, `Managers` = restaurant staff/administrators). There are no anonymous `manageToken` URLs. Only `GET /restaurant` (`F-01`) and `GET /availability` (`F-02`) are public.
 
 | Method | Endpoint | Auth | Feature(s) | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/restaurant` | Public | `F-01` | Retrieve restaurant details & operating hours |
 | `GET` | `/availability` | Public | `F-02` | Check available tables (`?date=YYYY-MM-DD&time=HH:MM&guests=N`) |
-| `POST` | `/reservations` | Public | `F-03` | Create reservation atomically & schedule reminder |
-| `GET` | `/reservations/{id}` | Public (`?token=`) | `F-06` | Get reservation details using management token |
-| `PUT` | `/reservations/{id}` | Public (`?token=`) | `F-06` | Modify reservation date, time, or guest count |
-| `DELETE` | `/reservations/{id}` | Public (`?token=`) | `F-06` | Cancel reservation and release table lock |
+| `POST` | `/reservations` | Cognito (`Customers` or `Managers`) | `F-03` | Create reservation atomically & schedule reminder; `userId` taken from JWT `sub` claim |
+| `GET` | `/reservations/my` | Cognito (`Customers` or `Managers`) | `F-06` | List the authenticated customer's own reservations (via `UserIndex`/`GSI2`, `GSI2PK = USER#<jwt.sub>`) |
+| `GET` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Get reservation details; ownership verified via `reservation.userId == jwt.sub` |
+| `PUT` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Modify reservation date, time, or guest count; ownership verified via `reservation.userId == jwt.sub` |
+| `DELETE` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Cancel reservation and release table lock; ownership verified via `reservation.userId == jwt.sub` |
 | `GET` | `/admin/reservations` | Cognito (`Managers`) | `F-08` | List reservations & occupancy stats (`?from=...&to=...`) |
 | `PATCH` | `/admin/reservations/{id}` | Cognito (`Managers`) | `F-10` | Check-in, modify, or cancel reservation as manager |
 | `GET` | `/admin/tables` | Cognito (`Managers`) | `F-09` | List all restaurant tables |
 | `POST` | `/admin/tables` | Cognito (`Managers`) | `F-09` | Add a new table |
 | `PUT` | `/admin/tables/{tableId}` | Cognito (`Managers`) | `F-09` | Update table capacity or active status |
 | `PUT` | `/admin/restaurant` | Cognito (`Managers`) | `F-09` | Update restaurant operating hours & settings |
+
+### Authorization Notes
+
+* **Public:** only `GET /restaurant` (`F-01`) and `GET /availability` (`F-02`) — visitors can browse hours and available tables before signing in to book.
+* **Customer self-service (`F-03`, `F-06`):** `POST /reservations`, `GET /reservations/my`, `GET/PUT/DELETE /reservations/{id}` require a valid Cognito JWT (`Customers` or `Managers` group). For single-reservation endpoints, ownership is verified via the JWT `sub` claim (`reservation.userId == jwt.sub`); non-owners are denied access. The literal `/reservations/my` route takes precedence over `/reservations/{id}`.
+* **Manager (`F-07`–`F-10`):** all `/admin/*` endpoints require a valid Cognito JWT **and** membership in the `Managers` group (`cognito:groups` claim), enforced by the HTTP API's native Cognito JWT Authorizer.
