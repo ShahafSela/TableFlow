@@ -66,3 +66,7 @@ ENV/
 *~
 .DS_Store
 Thumbs.db
+
+outputs.json
+.env.outputs
+.env.local
