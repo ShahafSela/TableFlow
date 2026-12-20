@@ -1,3 +1,5 @@
+// Implements: F-01, F-02, F-03, F-06, F-08, F-09, F-10 (mock services)
+import { generateTimeSlots } from '../lib/slots'
 import { ApiError } from './errors'
 import type {
   AdminService,
@@ -101,6 +103,8 @@ export function createMockAdminService(store: MockStore, auth: AuthService): Adm
       await requireManager()
       const reservations = store.listReservationsInRange(query.from, query.to)
       const activeTables = store.listTables().filter((table) => table.isActive).length
+      // Capacity = every active table in every bookable slot of the day.
+      const capacity = activeTables * generateTimeSlots(store.getRestaurant()).length
       const dates = [...new Set(reservations.map((reservation) => reservation.date))]
       return {
         reservations,
@@ -112,7 +116,7 @@ export function createMockAdminService(store: MockStore, auth: AuthService): Adm
             date,
             bookedTables,
             activeTables,
-            percent: activeTables === 0 ? 0 : Math.round((bookedTables / activeTables) * 100),
+            percent: capacity === 0 ? 0 : Math.round((bookedTables / capacity) * 100),
           }
         }),
       }

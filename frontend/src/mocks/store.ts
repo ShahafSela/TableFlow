@@ -10,6 +10,7 @@ import type {
   UpdateRestaurantInput,
   UpdateTableInput,
 } from '../services/types'
+import { buildDemoReservations } from './demo'
 import { seedRestaurant, seedTables } from './seed'
 
 type LockKey = string
@@ -30,7 +31,7 @@ function cloneReservation(reservation: Reservation): Reservation {
   return { ...reservation }
 }
 
-const STORE_KEY = 'tableflow.mock.store'
+const STORE_KEY = 'tableflow.mock.store.v2'
 
 type StoreSnapshot = {
   restaurant: Restaurant
@@ -66,6 +67,18 @@ export function createMockStore(persist = false) {
 
   if (persist) {
     const raw = sessionStorage.getItem(STORE_KEY)
+    if (!raw) {
+      // Browser mock mode starts with a realistic week of bookings; tests start empty.
+      buildDemoReservations(restaurant, tables).forEach((reservation) => {
+        reservations.set(reservation.reservationId, reservation)
+        if (reservation.status !== 'CANCELLED') {
+          locks.set(
+            lockKey(reservation.date, reservation.timeSlot, reservation.tableId),
+            reservation.reservationId,
+          )
+        }
+      })
+    }
     if (raw) {
       try {
         const snapshot = JSON.parse(raw) as StoreSnapshot
@@ -147,13 +160,17 @@ export function createMockStore(persist = false) {
     },
 
     getAvailability(query: AvailabilityQuery): AvailabilityResult {
+      const isFree = (tableId: string) => {
+        const holder = locks.get(lockKey(query.date, query.time, tableId))
+        return holder === undefined || holder === query.excludeReservationId
+      }
       const availableTables = tables
         .filter(
           (table) =>
             table.isActive &&
             table.minSeats <= query.guests &&
             query.guests <= table.maxSeats &&
-            !locks.has(lockKey(query.date, query.time, table.tableId)),
+            isFree(table.tableId),
         )
         .map((table) => ({
           tableId: table.tableId,
@@ -294,18 +311,20 @@ export function createMockStore(persist = false) {
           save()
           return cloneReservation(current)
         case 'UPDATE': {
-          locks.delete(lockKey(current.date, current.timeSlot, current.tableId))
+          const previousKey = lockKey(current.date, current.timeSlot, current.tableId)
+          const nextKey = lockKey(action.date, action.timeSlot, action.tableId)
+          // Check before mutating so a rejected update leaves the booking untouched.
+          if (nextKey !== previousKey && locks.has(nextKey)) {
+            throw new ApiError(409, 'Table is already booked for this date and time slot')
+          }
+          locks.delete(previousKey)
           current.date = action.date
           current.timeSlot = action.timeSlot
           current.guests = action.guests
           current.tableId = action.tableId
           current.customerName = action.customerName
           current.phone = action.phone
-          const key = lockKey(current.date, current.timeSlot, current.tableId)
-          if (locks.has(key)) {
-            throw new ApiError(409, 'Table is already booked for this date and time slot')
-          }
-          locks.set(key, reservationId)
+          locks.set(nextKey, reservationId)
           save()
           return cloneReservation(current)
         }

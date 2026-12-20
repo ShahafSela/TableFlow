@@ -14,18 +14,3 @@ export function statusLabel(status: ReservationStatus): string {
     }
   }
 }
-
-export function statusClass(status: ReservationStatus): string {
-  switch (status) {
-    case 'CONFIRMED':
-      return 'badge badge-confirmed'
-    case 'CHECKED_IN':
-      return 'badge badge-checked'
-    case 'CANCELLED':
-      return 'badge badge-cancelled'
-    default: {
-      const exhaustive: never = status
-      return exhaustive
-    }
-  }
-}

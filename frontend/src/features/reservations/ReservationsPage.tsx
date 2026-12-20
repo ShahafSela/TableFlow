@@ -1,116 +1,101 @@
-// Implements: F-06
-import { useCallback, useEffect, useState } from 'react'
+// Implements: F-06 (my upcoming and past reservations)
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button } from '../../components/Button'
-import { EmptyState, RetryBanner, Spinner } from '../../components/Feedback'
+import { useServices } from '../../app/useServices'
+import { Button, ButtonLink } from '../../components/Button'
+import { EmptyState, Loading, RetryBanner } from '../../components/Feedback'
 import { StatusBadge } from '../../components/StatusBadge'
 import { formatLongDate, partyLabel, todayIso } from '../../lib/dates'
-import { errorMessage } from '../../lib/errors'
-import { useServices } from '../../app/useServices'
+import { useResource } from '../../lib/useResource'
 import type { Reservation } from '../../services/types'
+import pages from '../../styles/pages.module.css'
+import { CancelDialog } from './CancelDialog'
+import { isOpen } from './isOpen'
+
+const when = (item: Reservation) => `${item.date}${item.timeSlot}`
 
 export function ReservationsPage() {
   const { reservations } = useServices()
-  const [items, setItems] = useState<Reservation[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [cancelId, setCancelId] = useState<string | null>(null)
-
-  const load = useCallback(async () => {
-    try {
-      setItems(await reservations.listMine())
-      setError(null)
-    } catch (caught) {
-      setError(errorMessage(caught))
-    }
-  }, [reservations])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  async function cancel(id: string) {
-    try {
-      await reservations.cancel(id)
-      setCancelId(null)
-      await load()
-    } catch (caught) {
-      setError(errorMessage(caught))
-    }
-  }
-
+  const resource = useResource(() => reservations.listMine(), 'mine')
+  const [cancelling, setCancelling] = useState<Reservation | null>(null)
+  const items = resource.data
   const today = todayIso()
-  const upcoming = (items ?? []).filter((item) => item.date >= today && item.status !== 'CANCELLED')
-  const past = (items ?? []).filter((item) => item.date < today || item.status === 'CANCELLED')
+  const isUpcoming = (item: Reservation) => item.date >= today && item.status !== 'CANCELLED'
+  const upcoming = (items ?? []).filter(isUpcoming).sort((a, b) => when(a).localeCompare(when(b)))
+  const past = (items ?? []).filter((item) => !isUpcoming(item)).sort((a, b) => when(b).localeCompare(when(a)))
+
+  const details = (item: Reservation) => (
+    <>
+      <bdi className={pages.num}>{item.timeSlot}</bdi> · {partyLabel(item.guests)}
+    </>
+  )
 
   return (
-    <main className="page">
-      <h1 className="page-title">ההזמנות שלי</h1>
-      {error ? <RetryBanner message={error} onRetry={() => void load()} /> : null}
-      {!items && !error ? <Spinner /> : null}
+    <main className={pages.narrow}>
+      <h1 className={pages.title}>ההזמנות שלי</h1>
+      {resource.error ? <RetryBanner message={resource.error} onRetry={resource.reload} /> : null}
+      {!items && !resource.error ? <Loading /> : null}
       {items ? (
         <>
-          <h2 className="section-title">קרובות</h2>
+          <h2 className={pages.section}>קרובות</h2>
           {upcoming.length === 0 ? (
-            <EmptyState
-              title="אין הזמנות קרובות"
-              action={
-                <Link to="/">
-                  <Button>להזמנת שולחן</Button>
-                </Link>
-              }
-            />
+            <EmptyState title="אין הזמנות קרובות" body="השולחן הבא שלכם במרחק שתי לחיצות." action={<ButtonLink to="/">להזמנת שולחן</ButtonLink>} />
           ) : (
             upcoming.map((item) => (
-              <article key={item.reservationId} className="card stack">
-                <div className="spread">
-                  <Link to={`/reservations/${item.reservationId}`}>
-                    <strong>{formatLongDate(item.date)}</strong>
+              <article key={item.reservationId} className={pages.card}>
+                <div className={pages.between}>
+                  <Link to={`/reservations/${item.reservationId}`} className={pages.cardTitle}>
+                    {formatLongDate(item.date)}
                   </Link>
                   <StatusBadge status={item.status} />
                 </div>
-                <p className="muted">
-                  <span className="ltr">{item.timeSlot}</span> · {partyLabel(item.guests)} · שולחן {item.tableId}
-                </p>
-                {cancelId === item.reservationId ? (
-                  <div className="stack">
-                    <p>לבטל את ההזמנה? השולחן יחזור להיות פנוי לאחרים.</p>
-                    <div className="row">
-                      <Button variant="danger" type="button" onClick={() => void cancel(item.reservationId)}>
-                        כן, לבטל
-                      </Button>
-                      <Button variant="secondary" type="button" onClick={() => setCancelId(null)}>
-                        להשאיר
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="row">
-                    <Link to={`/reservations/${item.reservationId}/edit`}>
-                      <Button variant="secondary">שינוי</Button>
-                    </Link>
-                    <Button variant="ghost" type="button" onClick={() => setCancelId(item.reservationId)}>
+                <p className={pages.muted}>{details(item)}</p>
+                {isOpen(item) ? (
+                  <div className={pages.equal}>
+                    <ButtonLink to={`/reservations/${item.reservationId}/edit`} variant="secondary" small>
+                      שינוי
+                    </ButtonLink>
+                    <Button variant="danger" small onClick={() => setCancelling(item)}>
                       ביטול
                     </Button>
                   </div>
-                )}
+                ) : null}
               </article>
             ))
           )}
-
-          <h2 className="section-title">קודמות</h2>
-          {past.length === 0 ? <p className="muted">אין הזמנות קודמות</p> : null}
-          {past.map((item) => (
-            <article key={item.reservationId} className="card spread">
-              <div>
-                <strong>{formatLongDate(item.date)}</strong>
-                <p className="muted">
-                  <span className="ltr">{item.timeSlot}</span> · {partyLabel(item.guests)}
-                </p>
-              </div>
-              <StatusBadge status={item.status} />
-            </article>
-          ))}
+          {past.length > 0 ? (
+            <>
+              <h2 className={pages.section}>קודמות ומבוטלות</h2>
+              <ul className={pages.list}>
+                {past.map((item) => (
+                  <li key={item.reservationId} className={pages.listItem}>
+                    <Link to={`/reservations/${item.reservationId}`}>
+                      <strong>{formatLongDate(item.date)}</strong>
+                      <p className={pages.muted}>{details(item)}</p>
+                    </Link>
+                    {item.status === 'CANCELLED' ? (
+                      <StatusBadge status={item.status} />
+                    ) : (
+                      <ButtonLink to={`/?guests=${item.guests}`} variant="secondary" small>
+                        להזמין שוב
+                      </ButtonLink>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
         </>
+      ) : null}
+      {cancelling ? (
+        <CancelDialog
+          item={cancelling}
+          onClose={() => setCancelling(null)}
+          onDone={() => {
+            setCancelling(null)
+            resource.reload()
+          }}
+        />
       ) : null}
     </main>
   )

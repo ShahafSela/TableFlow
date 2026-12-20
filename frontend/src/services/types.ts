@@ -24,6 +24,11 @@ export type AvailabilityQuery = {
   date: string
   time: string
   guests: number
+  /**
+   * When editing: treat the table held by this reservation as free.
+   * Honoured by the mock only; GET /availability does not support it yet.
+   */
+  excludeReservationId?: string
 }
 
 export type AvailabilityResult = {

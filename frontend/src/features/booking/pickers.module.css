@@ -1,0 +1,184 @@
+/* Implements: F-02, F-03, F-06 — party, date and time pickers. */
+.num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+.label { margin: 0; font-size: var(--text-md); font-weight: 700; }
+.hint { margin: 2px 0 0; color: var(--ink-2); font-size: var(--text-sm); }
+.row, .field { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.row .hint { margin: 0; }
+.block { display: flex; flex-direction: column; gap: 12px; }
+.slotSkeleton { display: block; border-radius: var(--r-pill); background: var(--sunken); }
+
+/* Stepper */
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink);
+  transition: border-color 160ms ease, transform 120ms var(--ease-out);
+}
+
+.stepper button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.stepper button:disabled {
+  color: var(--ink-3);
+  border-color: var(--line);
+  cursor: default;
+}
+
+.stepper output {
+  min-width: 36px;
+  text-align: center;
+  font-size: var(--text-xl);
+  font-weight: 700;
+}
+
+/* Day strip */
+
+.days {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 -20px;
+  padding: 2px 20px 6px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.days::-webkit-scrollbar {
+  display: none;
+}
+
+.day {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 56px;
+  height: 64px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  scroll-snap-align: start;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.dayName {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.dayNum {
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.day[aria-checked='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.day[aria-checked='true'] .dayName {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* Time slots */
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  transition: opacity 160ms ease;
+}
+
+.pending {
+  opacity: 0.45;
+}
+
+.slotSkeleton {
+  height: 44px;
+  border-radius: var(--r-pill);
+}
+
+.slot {
+  height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-md);
+  font-weight: 600;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease,
+    transform 120ms var(--ease-out);
+}
+
+.slot[data-state='open']:active {
+  transform: scale(0.97);
+}
+
+.slot[data-state='full'],
+.slot[data-state='past'] {
+  background: var(--sunken);
+  border-color: transparent;
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+
+.slot[data-state='full'] bdi {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.slot[aria-checked='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.emptyDay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.emptyDay p {
+  margin: 0;
+}
+
+.inlineError {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.textButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}

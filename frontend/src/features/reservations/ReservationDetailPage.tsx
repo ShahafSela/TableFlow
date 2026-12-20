@@ -1,74 +1,80 @@
-// Implements: F-06
-import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { Button } from '../../components/Button'
-import { RetryBanner, Spinner } from '../../components/Feedback'
+// Implements: F-06 (single reservation)
+import { useState } from 'react'
+import { useParams } from 'react-router-dom'
+import { useServices } from '../../app/useServices'
+import { Button, ButtonLink } from '../../components/Button'
+import { Loading, RetryBanner } from '../../components/Feedback'
 import { StatusBadge } from '../../components/StatusBadge'
 import { formatLongDate, partyLabel } from '../../lib/dates'
-import { errorMessage } from '../../lib/errors'
-import { useServices } from '../../app/useServices'
-import type { Reservation } from '../../services/types'
+import { useResource } from '../../lib/useResource'
+import pages from '../../styles/pages.module.css'
+import { CancelDialog } from './CancelDialog'
+import { isOpen } from './isOpen'
 
 export function ReservationDetailPage() {
   const { id = '' } = useParams()
   const { reservations } = useServices()
-  const [item, setItem] = useState<Reservation | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const resource = useResource(() => reservations.getById(id), id)
+  const [cancelling, setCancelling] = useState(false)
+  const item = resource.data
 
-  const load = useCallback(async () => {
-    try {
-      setItem(await reservations.getById(id))
-      setError(null)
-    } catch (caught) {
-      setError(errorMessage(caught))
-    }
-  }, [id, reservations])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  if (error) {
+  if (resource.error || !item) {
     return (
-      <main className="page">
-        <RetryBanner message={error} onRetry={() => void load()} />
+      <main className={pages.narrow}>
+        {resource.error ? <RetryBanner message={resource.error} onRetry={resource.reload} /> : <Loading />}
+        <ButtonLink to="/reservations" block variant="secondary">
+          חזרה להזמנות
+        </ButtonLink>
       </main>
     )
   }
 
-  if (!item) {
-    return (
-      <main className="page">
-        <Spinner />
-      </main>
-    )
-  }
+  const rows: Array<[string, string, boolean?]> = [
+    ['תאריך', formatLongDate(item.date)],
+    ['שעה', item.timeSlot, true],
+    ['סועדים', partyLabel(item.guests)],
+    ['שם', item.customerName],
+    ['טלפון', item.phone, true],
+    ['אימייל', item.customerEmail, true],
+  ]
 
   return (
-    <main className="page">
-      <div className="spread">
-        <h1 className="page-title">פרטי הזמנה</h1>
+    <main className={pages.narrow}>
+      <div className={pages.between}>
+        <h1 className={pages.title}>פרטי הזמנה</h1>
         <StatusBadge status={item.status} />
       </div>
-      <div className="card stack">
-        <strong>{item.customerName}</strong>
-        <span>{formatLongDate(item.date)}</span>
-        <span>
-          <span className="ltr">{item.timeSlot}</span> · {partyLabel(item.guests)} · שולחן {item.tableId}
-        </span>
-        <span className="ltr">{item.phone}</span>
-        <span className="ltr">{item.customerEmail}</span>
-      </div>
-      {item.status === 'CONFIRMED' ? (
-        <Link to={`/reservations/${item.reservationId}/edit`}>
-          <Button block>שינוי הזמנה</Button>
-        </Link>
+      <dl className={pages.list}>
+        {rows.map(([label, value, ltr]) => (
+          <div key={label} className={pages.listItem}>
+            <dt className={pages.muted}>{label}</dt>
+            <dd>{ltr ? <bdi className={pages.num}>{value}</bdi> : value}</dd>
+          </div>
+        ))}
+      </dl>
+      {isOpen(item) ? (
+        <>
+          <ButtonLink to={`/reservations/${item.reservationId}/edit`} block>
+            שינוי הזמנה
+          </ButtonLink>
+          <Button variant="danger" block onClick={() => setCancelling(true)}>
+            ביטול הזמנה
+          </Button>
+        </>
       ) : null}
-      <Link to="/reservations">
-        <Button block variant="secondary">
-          חזרה להזמנות
-        </Button>
-      </Link>
+      <ButtonLink to="/reservations" block variant="secondary">
+        חזרה להזמנות
+      </ButtonLink>
+      {cancelling ? (
+        <CancelDialog
+          item={item}
+          onClose={() => setCancelling(false)}
+          onDone={() => {
+            setCancelling(false)
+            resource.reload()
+          }}
+        />
+      ) : null}
     </main>
   )
 }

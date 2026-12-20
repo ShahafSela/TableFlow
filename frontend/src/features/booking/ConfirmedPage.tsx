@@ -1,72 +1,79 @@
-// Implements: F-03, F-04, F-05
-import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { Button } from '../../components/Button'
-import { RetryBanner, Spinner } from '../../components/Feedback'
-import { formatLongDate, partyLabel } from '../../lib/dates'
-import { errorMessage } from '../../lib/errors'
+// Implements: F-03, F-04, F-05 (confirmation; email services are not claimed until live)
+import { useParams } from 'react-router-dom'
 import { useServices } from '../../app/useServices'
-import type { Reservation } from '../../services/types'
+import { ButtonLink } from '../../components/Button'
+import { Loading, RetryBanner } from '../../components/Feedback'
+import { formatShortDate, partyLabel, weekdayShort } from '../../lib/dates'
+import { useResource } from '../../lib/useResource'
+import pages from '../../styles/pages.module.css'
 
 export function ConfirmedPage() {
   const { id = '' } = useParams()
   const { reservations } = useServices()
-  const [reservation, setReservation] = useState<Reservation | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const resource = useResource(() => reservations.getById(id), id)
+  const item = resource.data
 
-  const load = useCallback(async () => {
-    try {
-      setReservation(await reservations.getById(id))
-      setError(null)
-    } catch (caught) {
-      setError(errorMessage(caught))
-    }
-  }, [id, reservations])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  if (error) {
+  if (resource.error) {
     return (
-      <main className="page">
-        <RetryBanner message={error} onRetry={() => void load()} />
+      <main className={pages.narrow}>
+        <RetryBanner message={resource.error} onRetry={resource.reload} />
       </main>
     )
   }
-
-  if (!reservation) {
+  if (!item) {
     return (
-      <main className="page">
-        <Spinner />
+      <main className={pages.narrow}>
+        <Loading />
       </main>
     )
   }
 
   return (
-    <main className="page">
-      <h1 className="page-title">השולחן שלך שמור</h1>
-      <p className="muted">ההזמנה נשמרה במערכת. אפשר לנהל אותה מאזור ההזמנות שלי.</p>
-      <div className="card stack">
-        <strong>{formatLongDate(reservation.date)}</strong>
-        <span>
-          <span className="ltr">{reservation.timeSlot}</span> · {partyLabel(reservation.guests)} · שולחן{' '}
-          {reservation.tableId}
-        </span>
-      </div>
-      <div className="stack">
-        <h2 className="section-title">מה קורה עכשיו</h2>
-        <p>השולחן נשמר · אף אחד אחר לא יכול לתפוס אותו במשבצת הזו</p>
-        <p className="muted">תזכורות ועדכוני אימייל יופיעו כשיכולות השרת האלה יהיו פעילות.</p>
-      </div>
-      <Link to="/reservations">
-        <Button block>להזמנות שלי</Button>
-      </Link>
-      <Link to="/">
-        <Button block variant="secondary">
-          חזרה לדף הבית
-        </Button>
-      </Link>
+    <main className={pages.narrow}>
+      <span className={pages.mark} aria-hidden="true">
+        ✓
+      </span>
+      <h1 className={pages.title}>השולחן שלך שמור</h1>
+      <p className={pages.lead}>נתראה ביום {weekdayShort(item.date)}.</p>
+      <dl className={pages.facts}>
+        <div>
+          <dt>תאריך</dt>
+          <dd>
+            <bdi className={pages.num}>{formatShortDate(item.date)}</bdi>
+          </dd>
+        </div>
+        <div>
+          <dt>שעה</dt>
+          <dd>
+            <bdi className={pages.num}>{item.timeSlot}</bdi>
+          </dd>
+        </div>
+        <div>
+          <dt>סועדים</dt>
+          <dd>{partyLabel(item.guests)}</dd>
+        </div>
+      </dl>
+      <h2 className={pages.section}>מה קורה עכשיו</h2>
+      <ol className={pages.timeline}>
+        <li data-done="true">
+          <strong>ההזמנה נשמרה</strong>
+          <span className={pages.muted}>המועד מוחזק עבורכם.</span>
+        </li>
+        <li>
+          <strong>ניהול ההזמנה</strong>
+          <span className={pages.muted}>שינוי או ביטול מ״ההזמנות שלי״.</span>
+        </li>
+        <li>
+          <strong>אישור ותזכורת במייל</strong>
+          <span className={pages.muted}>שירות המיילים עדיין לא פעיל, לכן לא נשלחה הודעה.</span>
+        </li>
+      </ol>
+      <ButtonLink to="/reservations" block>
+        להזמנות שלי
+      </ButtonLink>
+      <ButtonLink to="/" block variant="secondary">
+        חזרה לדף הבית
+      </ButtonLink>
     </main>
   )
 }

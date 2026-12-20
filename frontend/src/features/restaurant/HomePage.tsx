@@ -1,228 +1,205 @@
-// Implements: F-01, F-02
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Button } from '../../components/Button'
-import { EmptyState, RetryBanner, Spinner } from '../../components/Feedback'
-import { buildDayChips, formatLongDate, partyLabel } from '../../lib/dates'
-import { errorMessage } from '../../lib/errors'
-import { nearbySlots } from '../../lib/nearbySlots'
-import { generateTimeSlots } from '../../lib/slots'
+// Implements: F-01, F-02 (restaurant details, availability search, automatic table assignment)
+import { useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useServices } from '../../app/useServices'
-import type { AvailableTable, Restaurant } from '../../services/types'
+import { restaurantCopy } from '../../content/restaurant'
+import { addDays, formatLongDate, partyLabel, todayIso } from '../../lib/dates'
+import { generateTimeSlots } from '../../lib/slots'
+import { useResource } from '../../lib/useResource'
+import { DayStrip, GuestStepper, SlotGrid, type SlotState } from '../booking/pickers'
+import { DAY_COUNT, slotStarted } from '../booking/slotRules'
+import { useDayAvailability } from '../booking/useDayAvailability'
+import styles from './HomePage.module.css'
+import { PlateArt } from './PlateArt'
 
 export function HomePage() {
-  const { restaurant, availability } = useServices()
+  const { restaurant } = useServices()
   const navigate = useNavigate()
-  const days = useMemo(() => buildDayChips(), [])
-  const [profile, setProfile] = useState<Restaurant | null>(null)
-  const [guests, setGuests] = useState(2)
-  const [date, setDate] = useState(days[0]?.iso ?? '')
+  const [params] = useSearchParams()
+  const [now] = useState(() => new Date())
+  // The details screen links back with the previous choice so it isn't lost.
+  const [guests, setGuests] = useState(() =>
+    Math.min(restaurantCopy.maxOnlineGuests, Math.max(1, Number(params.get('guests')) || 2)),
+  )
+  const [date, setDate] = useState(() => {
+    const wanted = params.get('date') ?? ''
+    const today = todayIso()
+    return wanted >= today && wanted < addDays(today, DAY_COUNT) ? wanted : today
+  })
   const [time, setTime] = useState<string | null>(null)
-  const [tableId, setTableId] = useState<string | null>(null)
-  const [slotState, setSlotState] = useState<Record<string, AvailableTable[]>>({})
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    try {
-      const nextProfile = await restaurant.getRestaurant()
-      setProfile(nextProfile)
-      const slots = generateTimeSlots(nextProfile)
-      const results = await Promise.all(
-        slots.map(async (slot) => {
-          const result = await availability.getAvailability({ date, time: slot, guests })
-          return [slot, result.availableTables] as const
-        }),
-      )
-      setSlotState(Object.fromEntries(results))
-      setError(null)
-    } catch (caught) {
-      setError(errorMessage(caught))
-    } finally {
-      setLoading(false)
-    }
-  }, [availability, date, guests, restaurant])
+  const profile = useResource(() => restaurant.getRestaurant(), 'restaurant')
+  const slots = useMemo(() => (profile.data ? generateTimeSlots(profile.data) : []), [profile.data])
 
-  useEffect(() => {
-    void load()
-  }, [load])
+  const day = useDayAvailability(date, guests, slots)
 
-  const slots = profile ? generateTimeSlots(profile) : []
-  const tables = time ? (slotState[time] ?? []) : []
-  const alternatives =
-    time && tables.length === 0
-      ? nearbySlots(slots, time).filter((slot) => (slotState[slot] ?? []).length > 0)
-      : []
-
-  function continueBooking() {
-    if (!date || !time || !tableId) {
-      return
-    }
-    navigate(`/book?date=${date}&time=${time}&guests=${guests}&tableId=${tableId}`)
+  function stateOf(slot: string): SlotState {
+    if (slotStarted(date, slot, now)) return 'past'
+    return day.open[slot] ? 'open' : 'full'
   }
 
+  const openSlots = day.ready ? slots.filter((slot) => stateOf(slot) === 'open') : []
+  const canContinue = time !== null && openSlots.includes(time)
+  const nextIso = addDays(date, 1)
+  const hasNextDay = nextIso < addDays(todayIso(), DAY_COUNT)
+
+  function changeGuests(next: number) {
+    setGuests(next)
+    setTime(null)
+  }
+
+  function pickDate(iso: string) {
+    setDate(iso)
+    setTime(null)
+  }
+
+  function continueBooking() {
+    if (!time || !canContinue) return
+    const params = new URLSearchParams({ date, time, guests: String(guests) })
+    navigate(`/book?${params.toString()}`)
+  }
+
+  if (profile.error && !profile.data) {
+    return (
+      <main className={styles.page}>
+        <div className={styles.notice} role="alert">
+          <p className={styles.noticeTitle}>לא הצלחנו לטעון את פרטי המסעדה</p>
+          <p className={styles.noticeBody}>{profile.error}</p>
+          <button type="button" className={styles.textButton} onClick={profile.reload}>
+            נסו שוב
+          </button>
+        </div>
+      </main>
+    )
+  }
+
+  const info = profile.data
+  const summary = time ? [formatLongDate(date), time, partyLabel(guests)].join(' · ') : null
+
   return (
-    <main className="page">
-      {loading && !profile ? <Spinner /> : null}
-      {error ? <RetryBanner message={error} onRetry={() => void load()} /> : null}
-      {profile ? (
-        <>
-          <div className="hero-art" aria-hidden="true" />
-          <div>
-            <h1 className="page-title">{profile.name}</h1>
-            <p className="muted">
-              פתוח היום{' '}
-              <span className="ltr">
-                {profile.openHour}–{profile.closeHour}
-              </span>
-              {' · '}
-              ישיבה של {profile.slotDurationMinutes} דקות
+    <main className={styles.page}>
+      <div className={styles.layout}>
+        <section className={styles.about} aria-labelledby="restaurant-name">
+          <PlateArt className={styles.hero} />
+          {info ? (
+            <>
+              <p className={styles.eyebrow}>
+                {restaurantCopy.cuisine} · {restaurantCopy.city}
+              </p>
+              <h1 id="restaurant-name" className={styles.name}>
+                {info.name}
+              </h1>
+              <p className={styles.description}>{restaurantCopy.description}</p>
+              <dl className={styles.facts}>
+                <div className={styles.fact}>
+                  <dt>
+                    <PinIcon />
+                    <span className={styles.visuallyHidden}>כתובת</span>
+                  </dt>
+                  <dd>{restaurantCopy.address}</dd>
+                </div>
+                <div className={styles.fact}>
+                  <dt>
+                    <ClockIcon />
+                    <span className={styles.visuallyHidden}>שעות פעילות</span>
+                  </dt>
+                  <dd>
+                    פתוח כל יום{' '}
+                    <bdi className={styles.num}>
+                      {info.openHour}–{info.closeHour}
+                    </bdi>
+                  </dd>
+                </div>
+                <div className={styles.fact}>
+                  <dt>
+                    <SeatIcon />
+                    <span className={styles.visuallyHidden}>משך ישיבה</span>
+                  </dt>
+                  <dd>ישיבה של {info.slotDurationMinutes} דקות</dd>
+                </div>
+              </dl>
+            </>
+          ) : (
+            <div className={styles.aboutSkeleton} aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          )}
+        </section>
+
+        <section className={styles.booking} aria-labelledby="booking-title" aria-busy={day.loading}>
+          <h2 id="booking-title" className={styles.sectionTitle}>
+            הזמנת שולחן
+          </h2>
+
+          <GuestStepper value={guests} max={restaurantCopy.maxOnlineGuests} onChange={changeGuests} />
+          <DayStrip value={date} onChange={pickDate} />
+
+          <div className={styles.block}>
+            <SlotGrid date={date} slots={slots} value={time} stateOf={stateOf} ready={day.ready} onChange={setTime} />
+            {day.error ? (
+              <p className={styles.inlineError} role="alert">
+                {day.error}{' '}
+                <button type="button" className={styles.textButton} onClick={day.reload}>
+                  נסו שוב
+                </button>
+              </p>
+            ) : day.ready && openSlots.length === 0 ? (
+              <div className={styles.emptyDay}>
+                <p>אין שולחנות פנויים ל{partyLabel(guests)} ביום הזה.</p>
+                {hasNextDay ? (
+                  <button type="button" className={styles.textButton} onClick={() => pickDate(nextIso)}>
+                    לבדוק את {formatLongDate(nextIso)}
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <p className={styles.hint}>שעות מחוקות תפוסות. הזמינות מתעדכנת בזמן אמת.</p>
+            )}
+          </div>
+
+          <div className={styles.cta}>
+            <p className={styles.ctaSummary} aria-live="polite">
+              {summary ?? 'בחרו תאריך ושעה כדי להמשיך'}
             </p>
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={!canContinue}
+              onClick={continueBooking}
+            >
+              {time ? 'המשך לפרטי ההזמנה' : 'בחרו שעה'}
+            </button>
           </div>
-
-          <section className="stack">
-            <div className="spread">
-              <div>
-                <h2 className="section-title">הזמנת שולחן</h2>
-                <p className="muted">עד 8 סועדים בהזמנה אונליין</p>
-              </div>
-              <div className="stepper">
-                <button
-                  type="button"
-                  aria-label="פחות סועדים"
-                  onClick={() => {
-                    setGuests((value) => Math.max(1, value - 1))
-                    setTime(null)
-                    setTableId(null)
-                  }}
-                >
-                  −
-                </button>
-                <strong>{guests}</strong>
-                <button
-                  type="button"
-                  aria-label="יותר סועדים"
-                  onClick={() => {
-                    setGuests((value) => Math.min(8, value + 1))
-                    setTime(null)
-                    setTableId(null)
-                  }}
-                >
-                  +
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <h2 className="section-title">תאריך</h2>
-              <div className="scroller">
-                {days.map((day) => (
-                  <button
-                    key={day.iso}
-                    type="button"
-                    className="date-chip"
-                    aria-pressed={day.iso === date}
-                    onClick={() => {
-                      setDate(day.iso)
-                      setTime(null)
-                      setTableId(null)
-                    }}
-                  >
-                    <span>{day.short}</span>
-                    <strong>{day.num}</strong>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div className="spread">
-                <h2 className="section-title">שעה</h2>
-                <span className="muted">{formatLongDate(date)}</span>
-              </div>
-              <div className="scroller">
-                {slots.map((slot) => {
-                  const open = (slotState[slot] ?? []).length > 0
-                  return (
-                    <button
-                      key={slot}
-                      type="button"
-                      className={open ? 'slot' : 'slot full'}
-                      aria-pressed={time === slot}
-                      aria-label={open ? slot : `${slot} תפוס`}
-                      onClick={() => {
-                        setTime(slot)
-                        setTableId(null)
-                      }}
-                    >
-                      <span className="ltr">{slot}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              <p className="muted">שעות מחוקות תפוסות. בחרו שעה תפוסה כדי לראות חלופות קרובות.</p>
-            </div>
-
-            {time && tables.length === 0 ? (
-              <EmptyState
-                title={`אין שולחנות פנויים ב־${time}`}
-                action={
-                  alternatives.length > 0 ? (
-                    <div className="scroller">
-                      {alternatives.map((slot) => (
-                        <button
-                          key={slot}
-                          type="button"
-                          className="chip"
-                          onClick={() => {
-                            setTime(slot)
-                            setTableId(null)
-                          }}
-                        >
-                          <span className="ltr">{slot}</span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : null
-                }
-              />
-            ) : null}
-
-            {tables.length > 0 ? (
-              <div className="stack">
-                <h2 className="section-title">בחרו שולחן</h2>
-                {tables.map((table) => (
-                  <button
-                    key={table.tableId}
-                    type="button"
-                    className="card spread"
-                    aria-pressed={tableId === table.tableId}
-                    onClick={() => setTableId(table.tableId)}
-                    style={{
-                      borderColor: tableId === table.tableId ? 'var(--accent)' : undefined,
-                    }}
-                  >
-                    <strong>שולחן {table.tableNumber}</strong>
-                    <span className="muted">
-                      {table.minSeats}–{table.maxSeats} מקומות
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </section>
-
-          <div className="sticky-cta">
-            <Button block disabled={!time || !tableId} onClick={continueBooking}>
-              {time && tableId
-                ? `המשך · ${formatLongDate(date)} · ${time} · ${partyLabel(guests)}`
-                : time
-                  ? 'בחרו שולחן'
-                  : 'בחרו שעה'}
-            </Button>
-          </div>
-        </>
-      ) : null}
+        </section>
+      </div>
     </main>
+  )
+}
+
+function PinIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </svg>
+  )
+}
+
+function ClockIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function SeatIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M7 3.5h10M7 20.5h10M8 3.5c0 5 8 4.5 8 8.5s-8 3.5-8 8.5M16 3.5c0 5-8 4.5-8 8.5s8 3.5 8 8.5" strokeLinecap="round" />
+    </svg>
   )
 }

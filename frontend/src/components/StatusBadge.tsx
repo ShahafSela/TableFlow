@@ -1,6 +1,14 @@
+// Implements: F-06, F-08, F-10 (reservation status)
 import type { ReservationStatus } from '../services/types'
-import { statusClass, statusLabel } from '../lib/status'
+import { statusLabel } from '../lib/status'
+import styles from './ui.module.css'
+
+const TONE: Record<ReservationStatus, string> = {
+  CONFIRMED: styles.confirmed,
+  CHECKED_IN: styles.checked,
+  CANCELLED: styles.cancelled,
+}
 
 export function StatusBadge({ status }: { status: ReservationStatus }) {
-  return <span className={statusClass(status)}>{statusLabel(status)}</span>
+  return <span className={`${styles.status} ${TONE[status]}`}>{statusLabel(status)}</span>
 }

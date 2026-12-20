@@ -1,33 +1,34 @@
 // Implements: F-07
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../../app/useAuth'
 import { Button } from '../../components/Button'
 import { Banner } from '../../components/Feedback'
 import { TextField } from '../../components/TextField'
 import { errorMessage } from '../../lib/errors'
 import { isValidEmail, passwordIssues } from '../../lib/validation'
-import { useAuth } from '../../app/useAuth'
+import pages from '../../styles/pages.module.css'
+import { authPath, safeNext } from './next'
 
 export function SignupPage() {
   const { signUp } = useAuth()
   const navigate = useNavigate()
+  const next = safeNext(useSearchParams()[0].get('next'))
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const issues = passwordIssues(password)
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
-    const issues = passwordIssues(password)
-    if (!isValidEmail(email) || issues.length > 0) {
-      setError(issues.length > 0 ? `הסיסמה חייבת לכלול ${issues.join(', ')}` : 'אימייל לא תקין')
-      return
-    }
+    if (!isValidEmail(email)) return setError('כתובת אימייל לא תקינה')
+    if (issues.length > 0) return setError(`הסיסמה חייבת לכלול ${issues.join(', ')}`)
     setPending(true)
     setError(null)
     try {
-      await signUp({ email, password })
-      navigate(`/confirm?email=${encodeURIComponent(email)}`)
+      await signUp({ email: email.trim(), password })
+      navigate(authPath('/confirm', { email: email.trim(), next }))
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -36,32 +37,30 @@ export function SignupPage() {
   }
 
   return (
-    <main className="page">
-      <h1 className="page-title">הרשמה</h1>
+    <main className={pages.narrow}>
+      <h1 className={pages.title}>הרשמה</h1>
+      <p className={pages.lead}>חשבון אחד להזמנה, לשינוי ולביטול.</p>
       {error ? <Banner>{error}</Banner> : null}
-      <form className="stack" onSubmit={onSubmit}>
-        <TextField
-          label="אימייל"
-          type="email"
-          dir="ltr"
-          autoComplete="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
+      <form className={pages.form} onSubmit={onSubmit} noValidate>
+        <TextField label="אימייל" type="email" dir="ltr" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <TextField
           label="סיסמה"
           type="password"
           dir="ltr"
           autoComplete="new-password"
+          hint={password && issues.length === 0 ? 'הסיסמה תקינה' : '8 תווים לפחות, אות גדולה, אות קטנה וספרה'}
           value={password}
-          onChange={(event) => setPassword(event.target.value)}
+          onChange={(e) => setPassword(e.target.value)}
         />
-        <Button block disabled={pending} type="submit">
-          {pending ? 'נרשמים...' : 'יצירת חשבון'}
+        <Button type="submit" block disabled={pending}>
+          {pending ? 'נרשמים…' : 'יצירת חשבון'}
         </Button>
       </form>
-      <p className="muted">
-        כבר רשומים? <Link to="/login">כניסה</Link>
+      <p className={pages.muted}>
+        כבר רשומים?{' '}
+        <Link className={pages.link} to={authPath('/login', { next })}>
+          כניסה
+        </Link>
       </p>
     </main>
   )

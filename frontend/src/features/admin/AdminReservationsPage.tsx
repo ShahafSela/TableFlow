@@ -1,210 +1,207 @@
-// Implements: F-08, F-10
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button } from '../../components/Button'
-import { EmptyState, RetryBanner, Spinner } from '../../components/Feedback'
-import { StatusBadge } from '../../components/StatusBadge'
-import { addDays, formatLongDate, partyLabel, todayIso } from '../../lib/dates'
-import { errorMessage } from '../../lib/errors'
+// Implements: F-08, F-10 (reservations by date range with check-in, edit and cancel)
+import { Fragment, useState } from 'react'
 import { useServices } from '../../app/useServices'
-import type { Reservation, ReservationStatus } from '../../services/types'
+import { Button } from '../../components/Button'
+import { Dialog } from '../../components/Dialog'
+import { Banner, EmptyState, Loading, RetryBanner } from '../../components/Feedback'
+import { StatusBadge } from '../../components/StatusBadge'
+import { TextField } from '../../components/TextField'
+import { addDays, formatLongDate, todayIso } from '../../lib/dates'
+import { errorMessage } from '../../lib/errors'
+import { statusLabel } from '../../lib/status'
+import { useResource } from '../../lib/useResource'
+import { isValidDate } from '../../lib/validation'
+import type { ManagerReservationAction, Reservation, ReservationStatus } from '../../services/types'
+import pages from '../../styles/pages.module.css'
+import { EditReservationDialog } from './EditReservationDialog'
+
+const FILTERS: Array<'all' | ReservationStatus> = ['all', 'CONFIRMED', 'CHECKED_IN', 'CANCELLED']
 
 export function AdminReservationsPage() {
-  const { admin } = useServices()
-  const [items, setItems] = useState<Reservation[] | null>(null)
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<'all' | ReservationStatus>('all')
-  const [error, setError] = useState<string | null>(null)
-  const [editing, setEditing] = useState<Reservation | null>(null)
+  const { admin, restaurant } = useServices()
   const today = todayIso()
+  const presets = [
+    { label: 'היום', from: today, to: today },
+    { label: '7 הימים הקרובים', from: today, to: addDays(today, 6) },
+    { label: '14 הימים האחרונים', from: addDays(today, -13), to: today },
+  ]
+  const [range, setRange] = useState({ from: today, to: today })
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>('all')
+  const [editing, setEditing] = useState<Reservation | null>(null)
+  const [cancelling, setCancelling] = useState<Reservation | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const validRange = isValidDate(range.from) && isValidDate(range.to) && range.from <= range.to
 
-  const load = useCallback(async () => {
+  const resource = useResource(
+    async () => {
+      const [profile, tables, result] = await Promise.all([
+        restaurant.getRestaurant(),
+        admin.listTables(),
+        validRange ? admin.listReservations(range) : Promise.resolve({ reservations: [], occupancy: [] }),
+      ])
+      return { profile, tables, reservations: result.reservations }
+    },
+    `${range.from}|${range.to}`,
+  )
+  const data = resource.data
+
+  async function patch(item: Reservation, action: ManagerReservationAction) {
+    setActionError(null)
     try {
-      const result = await admin.listReservations({ from: addDays(today, -14), to: addDays(today, 14) })
-      setItems(result.reservations)
-      setError(null)
+      await admin.patchReservation(item.reservationId, action)
+      resource.reload()
     } catch (caught) {
-      setError(errorMessage(caught))
-    }
-  }, [admin, today])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  async function patch(id: string, action: 'CHECK_IN' | 'CANCEL') {
-    try {
-      await admin.patchReservation(id, { action })
-      await load()
-    } catch (caught) {
-      setError(errorMessage(caught))
+      setActionError(errorMessage(caught))
     }
   }
 
-  async function saveEdit() {
-    if (!editing) {
-      return
-    }
-    try {
-      await admin.patchReservation(editing.reservationId, {
-        action: 'UPDATE',
-        date: editing.date,
-        timeSlot: editing.timeSlot,
-        guests: editing.guests,
-        tableId: editing.tableId,
-        customerName: editing.customerName,
-        phone: editing.phone,
-      })
-      setEditing(null)
-      await load()
-    } catch (caught) {
-      setError(errorMessage(caught))
-    }
-  }
-
-  const rows = useMemo(() => {
-    return (items ?? [])
-      .filter((item) => (filter === 'all' ? true : item.status === filter))
-      .filter((item) => item.customerName.includes(query.trim()))
-      .sort((a, b) => `${b.date}${b.timeSlot}`.localeCompare(`${a.date}${a.timeSlot}`))
-  }, [filter, items, query])
+  const rows = (data?.reservations ?? [])
+    .filter((item) => filter === 'all' || item.status === filter)
+    .filter((item) => `${item.customerName} ${item.phone}`.includes(query.trim()))
+    .sort((a, b) => `${a.date}${a.timeSlot}`.localeCompare(`${b.date}${b.timeSlot}`))
+  const tableNumber = (tableId: string) => data?.tables.find((table) => table.tableId === tableId)?.tableNumber ?? tableId
 
   return (
-    <main className="page-wide">
-      <h1 className="page-title">הזמנות</h1>
-      {error ? <RetryBanner message={error} onRetry={() => void load()} /> : null}
-      <label className="field">
-        <span>חיפוש לפי שם לקוח</span>
-        <input value={query} onChange={(event) => setQuery(event.target.value)} />
-      </label>
-      <div className="scroller">
-        {(
-          [
-            ['all', 'הכל'],
-            ['CONFIRMED', 'מאושר'],
-            ['CHECKED_IN', 'הגיע'],
-            ['CANCELLED', 'בוטל'],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            className="chip"
-            aria-pressed={filter === value}
-            onClick={() => setFilter(value)}
-          >
-            {label}
-          </button>
-        ))}
+    <main className={pages.wide}>
+      <div className={pages.head}>
+        <h1 className={pages.title}>הזמנות</h1>
+        <p className={pages.muted}>
+          {rows.length} הזמנות · {rows.filter((item) => item.status !== 'CANCELLED').reduce((sum, item) => sum + item.guests, 0)} סועדים
+        </p>
       </div>
-      {editing ? (
-        <form
-          className="card stack"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void saveEdit()
-          }}
-        >
-          <h2 className="section-title">עדכון הזמנה</h2>
-          <label className="field">
-            <span>שם מלא</span>
-            <input
-              value={editing.customerName}
-              onChange={(event) => setEditing({ ...editing, customerName: event.target.value })}
-            />
-          </label>
-          <label className="field">
-            <span>טלפון</span>
-            <input
-              className="ltr"
-              value={editing.phone}
-              onChange={(event) => setEditing({ ...editing, phone: event.target.value })}
-            />
-          </label>
-          <label className="field">
-            <span>סועדים</span>
-            <input
-              value={editing.guests}
-              onChange={(event) => setEditing({ ...editing, guests: Number(event.target.value) })}
-            />
-          </label>
-          <div className="row">
-            <Button type="submit">שמירה</Button>
-            <Button variant="secondary" type="button" onClick={() => setEditing(null)}>
-              ביטול עריכה
-            </Button>
-          </div>
-        </form>
-      ) : null}
-      {!items && !error ? <Spinner /> : null}
-      {items && rows.length === 0 ? <EmptyState title="אין הזמנות שמתאימות לסינון" /> : null}
-      <div className="stack hide-desktop">
-        {rows.map((item) => (
-          <article key={item.reservationId} className="card stack">
-            <div className="spread">
-              <strong>{item.customerName}</strong>
-              <StatusBadge status={item.status} />
-            </div>
-            <p className="muted">
-              {formatLongDate(item.date)} · <span className="ltr">{item.timeSlot}</span> · {partyLabel(item.guests)}
-            </p>
-            {item.status === 'CONFIRMED' ? (
-              <div className="row">
-                <Button type="button" onClick={() => void patch(item.reservationId, 'CHECK_IN')}>
-                  סימון הגעה
-                </Button>
-                <Button variant="secondary" type="button" onClick={() => setEditing(item)}>
-                  עריכה
-                </Button>
-                <Button variant="danger" type="button" onClick={() => void patch(item.reservationId, 'CANCEL')}>
-                  ביטול
-                </Button>
-              </div>
-            ) : null}
-          </article>
-        ))}
-      </div>
-      <table className="res-table hide-mobile">
-        <thead>
-          <tr>
-            <th>תאריך</th>
-            <th>שעה</th>
-            <th>לקוח</th>
-            <th>סועדים</th>
-            <th>שולחן</th>
-            <th>סטטוס</th>
-            <th>פעולות</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((item) => (
-            <tr key={item.reservationId}>
-              <td>{item.date}</td>
-              <td className="ltr">{item.timeSlot}</td>
-              <td>{item.customerName}</td>
-              <td>{item.guests}</td>
-              <td>{item.tableId}</td>
-              <td>
-                <StatusBadge status={item.status} />
-              </td>
-              <td>
-                {item.status === 'CONFIRMED' ? (
-                  <div className="row">
-                    <Button type="button" onClick={() => void patch(item.reservationId, 'CHECK_IN')}>
-                      הגעה
-                    </Button>
-                    <Button variant="secondary" type="button" onClick={() => setEditing(item)}>
-                      עריכה
-                    </Button>
-                    <Button variant="danger" type="button" onClick={() => void patch(item.reservationId, 'CANCEL')}>
-                      ביטול
-                    </Button>
-                  </div>
-                ) : null}
-              </td>
-            </tr>
+
+      <div className={pages.toolbar}>
+        <div className={pages.segmented} role="group" aria-label="טווח תאריכים">
+          {presets.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              aria-pressed={range.from === preset.from && range.to === preset.to}
+              onClick={() => setRange({ from: preset.from, to: preset.to })}
+            >
+              {preset.label}
+            </button>
           ))}
-        </tbody>
-      </table>
+        </div>
+        <TextField label="מתאריך" type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
+        <TextField label="עד תאריך" type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+        <TextField label="חיפוש" type="search" placeholder="שם או טלפון" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className={pages.segmented} role="group" aria-label="סינון לפי סטטוס">
+          {FILTERS.map((value) => (
+            <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
+              {value === 'all' ? 'הכל' : statusLabel(value)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!validRange ? <Banner>תאריך ההתחלה חייב להיות לפני תאריך הסיום.</Banner> : null}
+      {actionError ? <Banner>{actionError}</Banner> : null}
+      {resource.error ? <RetryBanner message={resource.error} onRetry={resource.reload} /> : null}
+      {!data && !resource.error ? <Loading rows={6} /> : null}
+      {data && resource.fresh && rows.length === 0 ? (
+        <EmptyState title="אין הזמנות להצגה" body="נסו טווח תאריכים אחר או נקו את הסינון." />
+      ) : null}
+      {data && rows.length > 0 ? (
+        <div className={pages.tableWrap}>
+          <table className={pages.table}>
+            <thead>
+              <tr>
+                <th scope="col">שעה</th>
+                <th scope="col">לקוח</th>
+                <th scope="col">סועדים</th>
+                <th scope="col">שולחן</th>
+                <th scope="col">סטטוס</th>
+                <th scope="col" aria-label="פעולות" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((item, index) => (
+                <Fragment key={item.reservationId}>
+                  {item.date !== rows[index - 1]?.date ? (
+                    <tr className={pages.group}>
+                      <td colSpan={6}>{formatLongDate(item.date)}</td>
+                    </tr>
+                  ) : null}
+                  <tr className={item.status === 'CANCELLED' ? pages.dim : undefined}>
+                    <td>
+                      <bdi className={pages.num}>{item.timeSlot}</bdi>
+                    </td>
+                    <td>
+                      <strong>{item.customerName}</strong>
+                      <div className={pages.muted}>
+                        <bdi className={pages.num}>{item.phone}</bdi>
+                      </div>
+                    </td>
+                    <td>{item.guests}</td>
+                    <td>{tableNumber(item.tableId)}</td>
+                    <td>
+                      <StatusBadge status={item.status} />
+                    </td>
+                    <td>
+                      {item.status !== 'CANCELLED' ? (
+                        <div className={pages.actions}>
+                          {item.status === 'CONFIRMED' && item.date === today ? (
+                            <Button variant="secondary" small onClick={() => void patch(item, { action: 'CHECK_IN' })}>
+                              סימון הגעה
+                            </Button>
+                          ) : null}
+                          <Button variant="ghost" small onClick={() => setEditing(item)}>
+                            עריכה
+                          </Button>
+                          {item.status === 'CONFIRMED' ? (
+                            <Button variant="ghost" small onClick={() => setCancelling(item)}>
+                              ביטול
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {editing && data ? (
+        <EditReservationDialog
+          item={editing}
+          profile={data.profile}
+          tables={data.tables}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            resource.reload()
+          }}
+        />
+      ) : null}
+      {cancelling ? (
+        <Dialog title="לבטל את ההזמנה?" onClose={() => setCancelling(null)}>
+          <div className={pages.stack}>
+            <p>
+              {cancelling.customerName}, {formatLongDate(cancelling.date)} בשעה{' '}
+              <bdi className={pages.num}>{cancelling.timeSlot}</bdi>.
+            </p>
+            <div className={pages.equal}>
+              <Button variant="secondary" onClick={() => setCancelling(null)}>
+                להשאיר
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setCancelling(null)
+                  void patch(cancelling, { action: 'CANCEL' })
+                }}
+              >
+                כן, לבטל
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      ) : null}
     </main>
   )
 }

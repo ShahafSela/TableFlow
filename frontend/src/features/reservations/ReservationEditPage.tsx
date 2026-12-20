@@ -1,165 +1,123 @@
-// Implements: F-06
-import { useCallback, useEffect, useMemo, useState } from 'react'
+// Implements: F-02, F-06 (change date, time or party size; table stays automatic)
+import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Button } from '../../components/Button'
-import { Banner, RetryBanner, Spinner } from '../../components/Feedback'
-import { buildDayChips, partyLabel } from '../../lib/dates'
+import { useServices } from '../../app/useServices'
+import { Button, ButtonLink } from '../../components/Button'
+import { Banner, EmptyState, Loading, RetryBanner } from '../../components/Feedback'
+import { restaurantCopy } from '../../content/restaurant'
+import { withSmallestTable } from '../../lib/assignTable'
 import { errorMessage } from '../../lib/errors'
 import { generateTimeSlots } from '../../lib/slots'
-import { useServices } from '../../app/useServices'
-import type { AvailableTable, Reservation, Restaurant } from '../../services/types'
+import { useResource } from '../../lib/useResource'
+import type { Reservation, Restaurant } from '../../services/types'
+import pages from '../../styles/pages.module.css'
+import { DayStrip, GuestStepper, SlotGrid, type SlotState } from '../booking/pickers'
+import { slotStarted } from '../booking/slotRules'
+import { useDayAvailability } from '../booking/useDayAvailability'
+import { isOpen } from './isOpen'
 
 export function ReservationEditPage() {
   const { id = '' } = useParams()
+  const { reservations, restaurant } = useServices()
+  const resource = useResource(
+    async () => {
+      const [item, profile] = await Promise.all([reservations.getById(id), restaurant.getRestaurant()])
+      return { item, profile }
+    },
+    id,
+  )
+
+  if (resource.error || !resource.fresh || !resource.data) {
+    return (
+      <main className={pages.narrow}>
+        {resource.error ? <RetryBanner message={resource.error} onRetry={resource.reload} /> : <Loading />}
+        <ButtonLink to="/reservations" block variant="secondary">
+          חזרה להזמנות
+        </ButtonLink>
+      </main>
+    )
+  }
+
+  const { item, profile } = resource.data
+  if (!isOpen(item)) {
+    return (
+      <main className={pages.narrow}>
+        <EmptyState
+          title="אי אפשר לשנות את ההזמנה"
+          body="היא בוטלה או שהמועד כבר התחיל."
+          action={<ButtonLink to="/reservations">חזרה להזמנות</ButtonLink>}
+        />
+      </main>
+    )
+  }
+  return <EditForm item={item} profile={profile} />
+}
+
+function EditForm({ item, profile }: { item: Reservation; profile: Restaurant }) {
+  const { reservations, availability } = useServices()
   const navigate = useNavigate()
-  const { reservations, restaurant, availability } = useServices()
-  const days = useMemo(() => buildDayChips(), [])
-  const [item, setItem] = useState<Reservation | null>(null)
-  const [profile, setProfile] = useState<Restaurant | null>(null)
-  const [date, setDate] = useState('')
-  const [time, setTime] = useState('')
-  const [guests, setGuests] = useState(2)
-  const [tableId, setTableId] = useState('')
-  const [tables, setTables] = useState<AvailableTable[]>([])
+  const [now] = useState(() => new Date())
+  const [date, setDate] = useState(item.date)
+  const [time, setTime] = useState<string | null>(item.timeSlot)
+  const [guests, setGuests] = useState(item.guests)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const slots = useMemo(() => generateTimeSlots(profile), [profile])
+  const day = useDayAvailability(date, guests, slots, item.reservationId)
 
-  const load = useCallback(async () => {
-    try {
-      const [reservation, nextProfile] = await Promise.all([
-        reservations.getById(id),
-        restaurant.getRestaurant(),
-      ])
-      setItem(reservation)
-      setProfile(nextProfile)
-      setDate(reservation.date)
-      setTime(reservation.timeSlot)
-      setGuests(reservation.guests)
-      setTableId(reservation.tableId)
-      setError(null)
-    } catch (caught) {
-      setError(errorMessage(caught))
-    }
-  }, [id, reservations, restaurant])
+  function stateOf(slot: string): SlotState {
+    if (slotStarted(date, slot, now)) return 'past'
+    return day.open[slot] ? 'open' : 'full'
+  }
 
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  useEffect(() => {
-    if (!date || !time) {
-      return
-    }
-    availability
-      .getAvailability({ date, time, guests })
-      .then((result) => {
-        const next = [...result.availableTables]
-        if (item && item.date === date && item.timeSlot === time && item.guests === guests) {
-          if (!next.some((table) => table.tableId === item.tableId)) {
-            next.unshift({
-              tableId: item.tableId,
-              tableNumber: Number(item.tableId),
-              minSeats: 1,
-              maxSeats: 8,
-            })
-          }
-        }
-        setTables(next)
-      })
-      .catch((caught) => setError(errorMessage(caught)))
-  }, [availability, date, guests, item, time])
+  const unchanged = date === item.date && time === item.timeSlot && guests === item.guests
+  const canSave = !unchanged && time !== null && day.ready && stateOf(time) === 'open'
 
   async function save() {
+    if (!time) return
     setPending(true)
     setError(null)
     try {
-      await reservations.update(id, { date, timeSlot: time, guests, tableId })
-      navigate(`/reservations/${id}`)
+      await withSmallestTable(availability, { date, time, guests, excludeReservationId: item.reservationId }, (tableId) =>
+        reservations.update(item.reservationId, { date, timeSlot: time, guests, tableId }),
+      )
+      navigate(`/reservations/${item.reservationId}`, { replace: true })
     } catch (caught) {
       setError(errorMessage(caught))
-    } finally {
       setPending(false)
+      day.reload()
     }
   }
 
-  if (error && !item) {
-    return (
-      <main className="page">
-        <RetryBanner message={error} onRetry={() => void load()} />
-      </main>
-    )
-  }
-
-  if (!item || !profile) {
-    return (
-      <main className="page">
-        <Spinner />
-      </main>
-    )
-  }
-
-  const slots = generateTimeSlots(profile)
-
   return (
-    <main className="page">
-      <h1 className="page-title">שינוי הזמנה</h1>
+    <main className={pages.narrow}>
+      <h1 className={pages.title}>שינוי הזמנה</h1>
       {error ? <Banner>{error}</Banner> : null}
-      <div className="spread">
-        <span>סועדים</span>
-        <div className="stepper">
-          <button type="button" aria-label="פחות סועדים" onClick={() => setGuests((value) => Math.max(1, value - 1))}>
-            −
-          </button>
-          <strong>{guests}</strong>
-          <button type="button" aria-label="יותר סועדים" onClick={() => setGuests((value) => Math.min(8, value + 1))}>
-            +
-          </button>
-        </div>
+      <GuestStepper
+        value={guests}
+        max={restaurantCopy.maxOnlineGuests}
+        onChange={(next) => {
+          setGuests(next)
+          setTime(null)
+        }}
+      />
+      <DayStrip
+        value={date}
+        onChange={(next) => {
+          setDate(next)
+          setTime(null)
+        }}
+      />
+      <div className={pages.stack}>
+        <SlotGrid date={date} slots={slots} value={time} stateOf={stateOf} ready={day.ready} onChange={setTime} />
+        {day.error ? <RetryBanner message={day.error} onRetry={day.reload} /> : null}
       </div>
-      <div className="scroller">
-        {days.map((day) => (
-          <button
-            key={day.iso}
-            type="button"
-            className="date-chip"
-            aria-pressed={day.iso === date}
-            onClick={() => setDate(day.iso)}
-          >
-            <span>{day.short}</span>
-            <strong>{day.num}</strong>
-          </button>
-        ))}
-      </div>
-      <div className="scroller">
-        {slots.map((slot) => (
-          <button
-            key={slot}
-            type="button"
-            className="slot"
-            aria-pressed={time === slot}
-            onClick={() => setTime(slot)}
-          >
-            <span className="ltr">{slot}</span>
-          </button>
-        ))}
-      </div>
-      <div className="stack">
-        {tables.map((table) => (
-          <button
-            key={table.tableId}
-            type="button"
-            className="card spread"
-            onClick={() => setTableId(table.tableId)}
-          >
-            <strong>שולחן {table.tableNumber}</strong>
-            <span>{tableId === table.tableId ? 'נבחר' : 'בחירה'}</span>
-          </button>
-        ))}
-      </div>
-      <p className="muted">{partyLabel(guests)}</p>
-      <Button block disabled={pending || !tableId} onClick={() => void save()}>
-        {pending ? 'מעדכנים...' : 'עדכון הזמנה'}
+      <Button block disabled={pending || !canSave} onClick={() => void save()}>
+        {pending ? 'מעדכנים…' : 'שמירת השינוי'}
       </Button>
+      <ButtonLink to={`/reservations/${item.reservationId}`} block variant="secondary">
+        ביטול
+      </ButtonLink>
     </main>
   )
 }

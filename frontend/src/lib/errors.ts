@@ -3,7 +3,7 @@ import { ApiError } from '../services/errors'
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 409) {
-      return 'השולחן נתפס זה עתה. בחרו שולחן או שעה אחרת.'
+      return 'השעה הזו התמלאה זה עתה. בחרו שעה אחרת.'
     }
     if (error.status === 401) {
       return 'צריך להתחבר כדי להמשיך.'

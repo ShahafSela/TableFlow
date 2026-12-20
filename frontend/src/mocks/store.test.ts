@@ -130,4 +130,27 @@ describe('createMockStore', () => {
     expect(updated.status).toBe('CHECKED_IN')
     expect(store.getReservation(reservation.reservationId).status).toBe('CHECKED_IN')
   })
+
+  it('counts the edited reservation\'s own table as free, and no one else\'s', () => {
+    const slot = { date: '2026-12-21', timeSlot: '18:00' }
+    const book = (tableId: string) =>
+      store.createReservation({
+        ...slot,
+        userId: 'user-1',
+        customerName: 'Ada Lovelace',
+        phone: '0501234567',
+        guests: 2,
+        tableId,
+      })
+    const own = book('1')
+    for (const tableId of ['2', '3', '4']) book(tableId)
+    const query = { date: slot.date, time: slot.timeSlot, guests: 1 }
+
+    expect(store.getAvailability(query).availableTables).toEqual([])
+    expect(
+      store
+        .getAvailability({ ...query, excludeReservationId: own.reservationId })
+        .availableTables.map((table) => table.tableId),
+    ).toEqual(['1'])
+  })
 })

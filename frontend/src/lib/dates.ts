@@ -64,3 +64,17 @@ export function buildDayChips(count = 7) {
 export function partyLabel(guests: number): string {
   return guests === 1 ? 'סועד אחד' : `${guests} סועדים`
 }
+
+export function weekdayShort(iso: string): string {
+  return WEEKDAYS_SHORT[parseIsoDate(iso).getDay()]
+}
+
+export function startOfWeek(iso: string): string {
+  return addDays(iso, -parseIsoDate(iso).getDay())
+}
+
+/** Minutes since midnight for an HH:MM slot. */
+export function slotMinutes(slot: string): number {
+  const [hours, minutes] = slot.split(':').map(Number)
+  return hours * 60 + minutes
+}
