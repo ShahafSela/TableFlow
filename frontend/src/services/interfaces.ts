@@ -1,0 +1,66 @@
+import type {
+  AdminReservationsQuery,
+  AdminReservationsResult,
+  AuthSession,
+  AvailabilityQuery,
+  AvailabilityResult,
+  ConfirmSignUpInput,
+  CreateReservationInput,
+  CreateReservationResult,
+  CreateTableInput,
+  ManagerReservationAction,
+  Reservation,
+  Restaurant,
+  RestaurantTable,
+  SignInInput,
+  SignUpInput,
+  UpdateReservationInput,
+  UpdateRestaurantInput,
+  UpdateTableInput,
+} from './types'
+
+export interface RestaurantService {
+  getRestaurant(): Promise<Restaurant>
+}
+
+export interface AvailabilityService {
+  getAvailability(query: AvailabilityQuery): Promise<AvailabilityResult>
+}
+
+export interface ReservationService {
+  create(input: CreateReservationInput): Promise<CreateReservationResult>
+  listMine(): Promise<Reservation[]>
+  getById(id: string): Promise<Reservation>
+  update(id: string, input: UpdateReservationInput): Promise<Reservation>
+  cancel(id: string): Promise<void>
+}
+
+export interface AdminService {
+  listReservations(query: AdminReservationsQuery): Promise<AdminReservationsResult>
+  patchReservation(id: string, action: ManagerReservationAction): Promise<Reservation>
+  listTables(): Promise<RestaurantTable[]>
+  createTable(input: CreateTableInput): Promise<RestaurantTable>
+  updateTable(tableId: string, input: UpdateTableInput): Promise<RestaurantTable>
+  updateRestaurant(input: UpdateRestaurantInput): Promise<Restaurant>
+}
+
+export interface AuthService {
+  signUp(input: SignUpInput): Promise<void>
+  confirmSignUp(input: ConfirmSignUpInput): Promise<void>
+  signIn(input: SignInInput): Promise<AuthSession>
+  signOut(): Promise<void>
+  getSession(): Promise<AuthSession | null>
+  getIdToken(): Promise<string | null>
+}
+
+export type AppServices = {
+  mode: {
+    dataMode: 'mock' | 'live'
+    authMode: 'mock' | 'cognito'
+  }
+  restaurant: RestaurantService
+  availability: AvailabilityService
+  reservations: ReservationService
+  admin: AdminService
+  auth: AuthService
+}
