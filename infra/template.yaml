@@ -15,6 +15,9 @@ Parameters:
     Type: String
     Default: booking-lambda.zip
     Description: S3 object key for the packaged BookingAndCapacityFunction zip file
+  AdminLambdaCodeKey:
+    Type: String
+    Description: S3 key of the zipped admin_handler.py
 
 Resources:
   # ==========================================
@@ -171,6 +174,43 @@ Resources:
   # ==========================================
   # 5. HTTP API Gateway & Cognito JWT Authorizer
   # ==========================================
+
+  AdminUpdateRestaurantRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'PUT /admin/restaurant'
+      Target: !Sub 'integrations/${AdminLambdaIntegration}'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+
+  AdminCreateTableRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'POST /admin/tables'
+      Target: !Sub 'integrations/${AdminLambdaIntegration}'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+
+  AdminUpdateTableRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'PUT /admin/tables/{tableId}'
+      Target: !Sub 'integrations/${AdminLambdaIntegration}'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+
+  AdminNoShowRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'POST /admin/reservations/{reservationId}/no-show'
+      Target: !Sub 'integrations/${AdminLambdaIntegration}'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+
   TableFlowHttpApi:
     Type: AWS::ApiGatewayV2::Api
     Properties:
@@ -321,7 +361,41 @@ Resources:
             Condition:
               StringEquals:
                 AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${FrontendDistribution}'
+  
+  # ==========================================
+  # 7. Admin Lambda
+  # ==========================================
+  AdminLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'tableflow-admin-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: admin_handler.lambda_handler
+      Role: !GetAtt BookingLambdaRole.Arn
+      Timeout: 10
+      MemorySize: 256
+      Code:
+        S3Bucket: !Ref LambdaArtifactsBucket
+        S3Key: !Ref AdminLambdaCodeKey
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref TableFlowData
 
+  AdminLambdaApiPermission:
+      Type: AWS::Lambda::Permission
+      Properties:
+        FunctionName: !Ref AdminLambdaFunction
+        Action: lambda:InvokeFunction
+        Principal: apigateway.amazonaws.com
+        SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${TableFlowHttpApi}/*/*'
+
+  AdminLambdaIntegration:
+      Type: AWS::ApiGatewayV2::Integration
+      Properties:
+        ApiId: !Ref TableFlowHttpApi
+        IntegrationType: AWS_PROXY
+        IntegrationUri: !GetAtt AdminLambdaFunction.Arn
+        PayloadFormatVersion: '2.0'
 
 Outputs:
   TableName:
