@@ -6,6 +6,8 @@ from decimal import Decimal
 import boto3
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
+from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 dynamodb = boto3.resource("dynamodb")
 dynamodb_client = boto3.client("dynamodb")
@@ -32,34 +34,61 @@ def _response(status_code: int, body: dict):
         "body": json.dumps(body, cls=DecimalEncoder),
     }
 
+ISRAEL_TZ = ZoneInfo("Asia/Jerusalem")
+
+def get_interval_slots(start_time: str, duration_minutes: int = 90, step_minutes: int = 15) -> list[str]:
+    """
+    עבור '20:00' ו-90 דקות מחזיר:
+    ['20:00', '20:15', '20:30', '20:45', '21:00', '21:15']
+    """
+    start_dt = datetime.strptime(start_time, "%H:%M")
+    num_blocks = duration_minutes // step_minutes
+    return [
+        (start_dt + timedelta(minutes=i * step_minutes)).strftime("%H:%M")
+        for i in range(num_blocks)
+    ]
+
+def validate_booking_time(date_str: str, time_str: str, open_hour: str, close_hour: str, duration_minutes: int = 90) -> str | None:
+    """
+    מחזיר הודעת שגיאה אם הזמן לא תקין, או None אם הכל תקין.
+    """
+    try:
+        booking_dt = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
+    except ValueError:
+        return "Invalid date or time format. Expected YYYY-MM-DD and HH:MM"
+
+    if booking_dt.minute % 15 != 0:
+        return "Time slot must be in 15-minute increments (e.g. 20:00, 20:15, 20:30)"
+
+    if booking_dt < datetime.now(ISRAEL_TZ):
+        return "Cannot book a reservation in the past"
+
+    open_dt = datetime.strptime(f"{date_str} {open_hour}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
+    close_dt = datetime.strptime(f"{date_str} {close_hour}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
+    if booking_dt < open_dt or (booking_dt + timedelta(minutes=duration_minutes)) > close_dt:
+        return f"Booking must fit within opening hours ({open_hour}-{close_hour})"
+
+    return None
+
+def normalize_restaurant_id(raw_id: str | None) -> str:
+    return (raw_id).strip().upper()
 
 # Implements: F-01
-def get_restaurant():
-    res = table.get_item(Key={"PK": "RESTAURANT#MAIN", "SK": "CONFIG"})
-    item = res.get("Item")
+def get_restaurant(query_params: dict):
+    restaurant_id = normalize_restaurant_id((query_params or {}).get("restaurantId"))
+    item = table.get_item(
+        Key={"PK": f"RESTAURANT#{restaurant_id}", "SK": "CONFIG"}
+    ).get("Item")
+
     if not item:
-        return _response(
-            200,
-            {
-                "name": "TableFlow Bistro",
-                "openHour": "12:00",
-                "closeHour": "23:00",
-                "slotDurationMinutes": 90,
-            },
-        )
-    return _response(
-        200,
-        {
-            "name": item.get("name", "TableFlow Bistro"),
-            "openHour": item.get("openHour", "12:00"),
-            "closeHour": item.get("closeHour", "23:00"),
-            "slotDurationMinutes": item.get("slotDurationMinutes", 90),
-        },
-    )
+        return _response(404, {"message": f"Restaurant '{restaurant_id}' not found"})
+
+    return _response(200, {"restaurantId": restaurant_id, **item})
 
 
 # Implements: F-02
 def get_availability(query_params: dict):
+    restaurant_id = normalize_restaurant_id((query_params or {}).get("restaurantId"))
     date_str = (query_params or {}).get("date")
     time_str = (query_params or {}).get("time")
     guests_raw = (query_params or {}).get("guests")
@@ -76,21 +105,46 @@ def get_availability(query_params: dict):
     except ValueError:
         return _response(400, {"message": "Invalid format for date (YYYY-MM-DD), time (HH:MM), or guests"})
 
-    # 1. Fetch all active tables matching guest count
+    # 1. Fetch restaurant config & validate booking time
+    config = table.get_item(
+        Key={"PK": f"RESTAURANT#{restaurant_id}", "SK": "CONFIG"}
+    ).get("Item")
+    if not config:
+        return _response(404, {"message": f"Restaurant '{restaurant_id}' not found"})
+
+    duration_minutes = int(config.get("slotDurationMinutes", 90))
+    error_msg = validate_booking_time(
+        date_str,
+        time_str,
+        config.get("openHour", "12:00"),
+        config.get("closeHour", "23:00"),
+        duration_minutes,
+    )
+    if error_msg:
+        return _response(400, {"message": error_msg})
+
+    # 2. Fetch all active tables for this restaurant matching guest count
     tables_res = table.query(
-        KeyConditionExpression=Key("PK").eq("RESTAURANT#MAIN") & Key("SK").begins_with("TABLE#")
+        KeyConditionExpression=Key("PK").eq(f"RESTAURANT#{restaurant_id}") & Key("SK").begins_with("TABLE#")
     )
     matching_tables = [
-        t
-        for t in tables_res.get("Items", [])
-        if t.get("isActive", True) and int(t.get("minSeats", 1)) <= guests <= int(t.get("maxSeats", 20))
+        t for t in tables_res.get("Items", [])
+        if t.get("isActive", True)
+        and int(t.get("minSeats", 0)) <= guests <= int(t.get("maxSeats", 0))
     ]
 
-    # 2. Fetch booked locks for the requested date & time slot
-    locks_res = table.query(KeyConditionExpression=Key("PK").eq(f"LOCK#{date_str}#{time_str}"))
-    locked_table_sks = {item["SK"] for item in locks_res.get("Items", [])}
+    # 3. Check locks across all 6 slots (scoped to this restaurantId!)
+    requested_slots = get_interval_slots(time_str, duration_minutes=duration_minutes, step_minutes=15)
+    locked_table_sks = set()
 
-    # 3. Filter out locked tables
+    for slot in requested_slots:
+        locks_res = table.query(
+            KeyConditionExpression=Key("PK").eq(f"LOCK#{restaurant_id}#{date_str}#{slot}")
+        )
+        for item in locks_res.get("Items", []):
+            locked_table_sks.add(item["SK"])
+
+    # 4. Filter out locked tables
     available_tables = [
         {
             "tableId": t["SK"].replace("TABLE#", ""),
@@ -105,6 +159,7 @@ def get_availability(query_params: dict):
     return _response(
         200,
         {
+            "restaurantId": restaurant_id,
             "date": date_str,
             "time": time_str,
             "guests": guests,
@@ -112,81 +167,82 @@ def get_availability(query_params: dict):
         },
     )
 
-
 # Implements: F-03
-def create_reservation(event: dict):
-    claims = (
-        event.get("requestContext", {})
-        .get("authorizer", {})
-        .get("jwt", {})
-        .get("claims", {})
-    )
-    user_id = claims.get("sub")
-    user_email = claims.get("email", "")
+def create_reservation(event):
+    body = json.loads(event.get("body") or "{}")
+    claims = event["requestContext"]["authorizer"]["jwt"]["claims"]
+    user_id = claims["sub"]
 
-    if not user_id:
-        return _response(401, {"message": "Unauthorized: missing Cognito user claims"})
-
-    try:
-        body = json.loads(event.get("body") or "{}")
-    except json.JSONDecodeError:
-        return _response(400, {"message": "Invalid JSON body"})
-
-    required = ["customerName", "phone", "date", "timeSlot", "guests", "tableId"]
-    if any(not body.get(k) for k in required):
-        return _response(400, {"message": f"Missing required fields: {', '.join(required)}"})
-
+    restaurant_id = normalize_restaurant_id(body.get("restaurantId"))
     date_str = body["date"]
     time_slot = body["timeSlot"]
     table_id = str(body["tableId"])
     guests = int(body["guests"])
+
+    config = table.get_item(
+        Key={"PK": f"RESTAURANT#{restaurant_id}", "SK": "CONFIG"}
+    ).get("Item")
+    if not config:
+        return _response(404, {"message": f"Restaurant '{restaurant_id}' not found"})
+
+    duration_minutes = int(config.get("slotDurationMinutes", 90))
+    error_msg = validate_booking_time(
+        date_str,
+        time_slot,
+        config.get("openHour", "12:00"),
+        config.get("closeHour", "23:00"),
+        duration_minutes,
+    )
+    if error_msg:
+        return _response(400, {"message": error_msg})
+
     reservation_id = str(uuid.uuid4())[:8]
-    created_at = datetime.now(timezone.utc).isoformat()
+    locked_slots = get_interval_slots(time_slot, duration_minutes=duration_minutes, step_minutes=15)
+
+    transact_items = [
+        {
+            "Put": {
+                "TableName": TABLE_NAME,
+                "Item": {
+                    "PK": {"S": f"LOCK#{restaurant_id}#{date_str}#{slot}"},
+                    "SK": {"S": f"TABLE#{table_id}"},
+                },
+                "ConditionExpression": "attribute_not_exists(PK)",
+            }
+        }
+        for slot in locked_slots
+    ]
+
+    transact_items.append({
+        "Put": {
+            "TableName": TABLE_NAME,
+            "Item": {
+                "PK": {"S": f"RES#{reservation_id}"},
+                "SK": {"S": "METADATA"},
+                "GSI1PK": {"S": f"DATE#{restaurant_id}#{date_str}"},
+                "GSI1SK": {"S": f"SLOT#{time_slot}#RES#{reservation_id}"},
+                "GSI2PK": {"S": f"USER#{user_id}"},
+                "GSI2SK": {"S": f"DATE#{date_str}#RES#{reservation_id}"},
+                "restaurantId": {"S": restaurant_id},
+                "customerName": {"S": body["customerName"]},
+                "phone": {"S": body["phone"]},
+                "date": {"S": date_str},
+                "timeSlot": {"S": time_slot},
+                "tableId": {"S": table_id},
+                "guests": {"N": str(guests)},
+                "status": {"S": "CONFIRMED"},
+                "lockedSlots": {"L": [{"S": s} for s in locked_slots]},
+            },
+        }
+    })
 
     try:
-        dynamodb_client.transact_write_items(
-            TransactItems=[
-                {
-                    "Put": {
-                        "TableName": TABLE_NAME,
-                        "Item": {
-                            "PK": {"S": f"LOCK#{date_str}#{time_slot}"},
-                            "SK": {"S": f"TABLE#{table_id}"},
-                            "reservationId": {"S": reservation_id},
-                            "status": {"S": "BOOKED"},
-                        },
-                        "ConditionExpression": "attribute_not_exists(PK)",
-                    }
-                },
-                {
-                    "Put": {
-                        "TableName": TABLE_NAME,
-                        "Item": {
-                            "PK": {"S": f"RES#{reservation_id}"},
-                            "SK": {"S": "METADATA"},
-                            "reservationId": {"S": reservation_id},
-                            "userId": {"S": user_id},
-                            "customerName": {"S": body["customerName"]},
-                            "customerEmail": {"S": body.get("customerEmail") or user_email},
-                            "phone": {"S": body["phone"]},
-                            "date": {"S": date_str},
-                            "timeSlot": {"S": time_slot},
-                            "guests": {"N": str(guests)},
-                            "tableId": {"S": table_id},
-                            "status": {"S": "CONFIRMED"},
-                            "createdAt": {"S": created_at},
-                            "GSI1PK": {"S": f"DATE#{date_str}"},
-                            "GSI1SK": {"S": f"SLOT#{time_slot}#RES#{reservation_id}"},
-                            "GSI2PK": {"S": f"USER#{user_id}"},
-                            "GSI2SK": {"S": f"DATE#{date_str}#RES#{reservation_id}"},
-                        },
-                    }
-                },
-            ]
-        )
+        dynamodb_client.transact_write_items(TransactItems=transact_items)
     except ClientError as e:
         if e.response["Error"]["Code"] == "TransactionCanceledException":
-            return _response(409, {"message": "Table is already booked for this date and time slot"})
+            reasons = e.response.get("CancellationReasons", [])
+            if any(r.get("Code") == "ConditionalCheckFailed" for r in reasons[:len(locked_slots)]):
+                return _response(409, {"message": "Table is already booked during this time window"})
         raise
 
     return _response(
@@ -194,13 +250,13 @@ def create_reservation(event: dict):
         {
             "message": "Reservation confirmed",
             "reservationId": reservation_id,
+            "restaurantId": restaurant_id,
             "date": date_str,
             "timeSlot": time_slot,
             "tableId": table_id,
             "guests": guests,
         },
     )
-
 
 # Implements: F-01, F-02, F-03
 def lambda_handler(event, context):
@@ -211,7 +267,7 @@ def lambda_handler(event, context):
     if method == "OPTIONS":
         return _response(200, {"message": "OK"})
     if method == "GET" and path == "/restaurant":
-        return get_restaurant()
+        return get_restaurant(event.get("queryStringParameters"))
     if method == "GET" and path == "/availability":
         return get_availability(event.get("queryStringParameters"))
     if method == "POST" and path == "/reservations":
