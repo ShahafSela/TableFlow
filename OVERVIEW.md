@@ -1,4 +1,4 @@
-# TableFlow — Team Handoff & Context (`HANDOFF.md` / `CLAUDE.md`)
+# TableFlow — Team Handoff & Context
 
 ## 1. Project Overview
 **TableFlow** is a serverless, multi-restaurant table reservation system built on AWS.
