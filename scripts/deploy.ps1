@@ -1,28 +1,98 @@
-$TS = Get-Date -Format 'yyyyMMddHHmmss'
-$BOOKING_ZIP = "booking-lambda-$TS.zip"
-$ADMIN_ZIP = "admin-lambda-$TS.zip"
+Set-Location $PSScriptRoot\..
+
+# ── Require SENDER_EMAIL ─────────────────────────────────────────────────────
+if (-not $env:SENDER_EMAIL) {
+    Write-Error "SENDER_EMAIL environment variable is not set. Example: `$env:SENDER_EMAIL = 'noreply@yourdomain.com'"
+    exit 1
+}
+
+$TS               = Get-Date -Format 'yyyyMMddHHmmss'
+$BOOKING_ZIP      = "booking-lambda-$TS.zip"
+$ADMIN_ZIP        = "admin-lambda-$TS.zip"
 $NOTIFICATION_ZIP = "notification-lambda-$TS.zip"
-$REMINDER_ZIP = "reminder-lambda-$TS.zip"
+$REMINDER_ZIP     = "reminder-lambda-$TS.zip"
 
-Compress-Archive -Path backend/booking_handler.py -DestinationPath $BOOKING_ZIP -Force
-Compress-Archive -Path backend/admin_handler.py -DestinationPath $ADMIN_ZIP -Force
-Compress-Archive -Path backend/notification_handler.py, backend/email_utils.py -DestinationPath $NOTIFICATION_ZIP -Force
-Compress-Archive -Path backend/reminder_handler.py, backend/email_utils.py -DestinationPath $REMINDER_ZIP -Force
+# ── Package Lambdas (delete first to avoid Compress-Archive caching) ─────────
+Write-Host "Packaging Lambdas..."
+Remove-Item $BOOKING_ZIP, $ADMIN_ZIP, $NOTIFICATION_ZIP, $REMINDER_ZIP -ErrorAction SilentlyContinue
 
-$BUCKET = aws cloudformation describe-stacks --stack-name tableflow-dev --query "Stacks[0].Outputs[?OutputKey=='ArtifactsBucketName'].OutputValue" --output text
-aws s3 cp $BOOKING_ZIP "s3://$BUCKET/$BOOKING_ZIP"
-aws s3 cp $ADMIN_ZIP "s3://$BUCKET/$ADMIN_ZIP"
+python -c "
+import zipfile, sys
+files = sys.argv[1:]
+dst   = files.pop(0)
+with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
+    for f in files:
+        import os; z.write(f, os.path.basename(f))
+print('Created', dst)
+" $BOOKING_ZIP      backend/booking_handler.py
+python -c "
+import zipfile, sys
+files = sys.argv[1:]
+dst   = files.pop(0)
+with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
+    for f in files:
+        import os; z.write(f, os.path.basename(f))
+print('Created', dst)
+" $ADMIN_ZIP        backend/admin_handler.py
+python -c "
+import zipfile, sys
+files = sys.argv[1:]
+dst   = files.pop(0)
+with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
+    for f in files:
+        import os; z.write(f, os.path.basename(f))
+print('Created', dst)
+" $NOTIFICATION_ZIP backend/notification_handler.py backend/email_utils.py
+python -c "
+import zipfile, sys
+files = sys.argv[1:]
+dst   = files.pop(0)
+with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
+    for f in files:
+        import os; z.write(f, os.path.basename(f))
+print('Created', dst)
+" $REMINDER_ZIP     backend/reminder_handler.py     backend/email_utils.py
+
+# ── Upload to S3 ─────────────────────────────────────────────────────────────
+Write-Host "Uploading to S3..."
+$BUCKET = aws cloudformation describe-stacks `
+    --stack-name tableflow-dev `
+    --query "Stacks[0].Outputs[?OutputKey=='ArtifactsBucketName'].OutputValue" `
+    --output text
+
+if (-not $BUCKET) { Write-Error "Could not resolve ArtifactsBucketName from stack outputs."; exit 1 }
+
+aws s3 cp $BOOKING_ZIP      "s3://$BUCKET/$BOOKING_ZIP"
+aws s3 cp $ADMIN_ZIP        "s3://$BUCKET/$ADMIN_ZIP"
 aws s3 cp $NOTIFICATION_ZIP "s3://$BUCKET/$NOTIFICATION_ZIP"
-aws s3 cp $REMINDER_ZIP "s3://$BUCKET/$REMINDER_ZIP"
+aws s3 cp $REMINDER_ZIP     "s3://$BUCKET/$REMINDER_ZIP"
 Remove-Item $BOOKING_ZIP, $ADMIN_ZIP, $NOTIFICATION_ZIP, $REMINDER_ZIP
 
-$PARAMS = @("LambdaCodeKey=$BOOKING_ZIP", "AdminLambdaCodeKey=$ADMIN_ZIP", "NotificationLambdaCodeKey=$NOTIFICATION_ZIP", "ReminderLambdaCodeKey=$REMINDER_ZIP")
-if ($env:SENDER_EMAIL) { $PARAMS += "SenderEmail=$env:SENDER_EMAIL" }
-
+# ── Deploy CloudFormation stack ───────────────────────────────────────────────
+Write-Host "Deploying CloudFormation stack..."
 aws cloudformation deploy `
-  --template-file infra/template.yaml `
-  --stack-name tableflow-dev `
-  --capabilities CAPABILITY_NAMED_IAM `
-  --parameter-overrides $PARAMS
+    --template-file infra/template.yaml `
+    --stack-name tableflow-dev `
+    --capabilities CAPABILITY_NAMED_IAM `
+    --parameter-overrides `
+        LambdaCodeKey=$BOOKING_ZIP `
+        AdminLambdaCodeKey=$ADMIN_ZIP `
+        NotificationLambdaCodeKey=$NOTIFICATION_ZIP `
+        ReminderLambdaCodeKey=$REMINDER_ZIP `
+        SenderEmail=$env:SENDER_EMAIL
 
-aws cloudformation describe-stacks --stack-name tableflow-dev --query "Stacks[0].Outputs" --output table
+if ($LASTEXITCODE -ne 0) { Write-Error "CloudFormation deploy failed."; exit 1 }
+
+# ── Print stack outputs ───────────────────────────────────────────────────────
+Write-Host "`nStack outputs:"
+aws cloudformation describe-stacks `
+    --stack-name tableflow-dev `
+    --query "Stacks[0].Outputs" `
+    --output table
+
+# ── Save outputs.json ─────────────────────────────────────────────────────────
+aws cloudformation describe-stacks `
+    --stack-name tableflow-dev `
+    --query "Stacks[0].Outputs" `
+    --output json | Out-File -Encoding utf8 outputs.json
+Write-Host "outputs.json updated."
