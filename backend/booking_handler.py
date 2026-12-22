@@ -203,6 +203,10 @@ def create_reservation(event):
     body = json.loads(event.get("body") or "{}")
     claims = event["requestContext"]["authorizer"]["jwt"]["claims"]
     user_id = claims["sub"]
+    # Email always comes from the verified JWT claim, never from the client body
+    customer_email = claims.get("email", "").strip()
+    if not EMAIL_PATTERN.match(customer_email):
+        return _response(400, {"message": "Cognito account has no verified email address"})
 
     # Validate required fields
     required = ["restaurantId", "date", "timeSlot", "tableId", "guests", "customerName", "phone"]
@@ -221,10 +225,6 @@ def create_reservation(event):
     date_str = body["date"]
     time_slot = body["timeSlot"]
     table_id = str(body["tableId"])
-
-    customer_email = str(body.get("customerEmail") or claims.get("email", "")).strip()
-    if not EMAIL_PATTERN.match(customer_email):
-        return _response(400, {"message": "Missing or invalid customerEmail"})
 
     config = table.get_item(
         Key={"PK": f"RESTAURANT#{restaurant_id}", "SK": "CONFIG"}
