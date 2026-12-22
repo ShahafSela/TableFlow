@@ -173,11 +173,23 @@ def create_reservation(event):
     claims = event["requestContext"]["authorizer"]["jwt"]["claims"]
     user_id = claims["sub"]
 
+    # Validate required fields
+    required = ["restaurantId", "date", "timeSlot", "tableId", "guests", "customerName", "phone"]
+    missing = [f for f in required if not body.get(f)]
+    if missing:
+        return _response(400, {"message": f"Missing required fields: {', '.join(missing)}"})
+
+    try:
+        guests = int(body["guests"])
+        if guests <= 0:
+            raise ValueError()
+    except (ValueError, TypeError):
+        return _response(400, {"message": "guests must be a positive integer"})
+
     restaurant_id = normalize_restaurant_id(body.get("restaurantId"))
     date_str = body["date"]
     time_slot = body["timeSlot"]
     table_id = str(body["tableId"])
-    guests = int(body["guests"])
 
     config = table.get_item(
         Key={"PK": f"RESTAURANT#{restaurant_id}", "SK": "CONFIG"}
@@ -195,6 +207,19 @@ def create_reservation(event):
     )
     if error_msg:
         return _response(400, {"message": error_msg})
+
+    # Verify the requested table exists in this restaurant and can seat the party
+    table_item = table.get_item(
+        Key={"PK": f"RESTAURANT#{restaurant_id}", "SK": f"TABLE#{table_id}"}
+    ).get("Item")
+    if not table_item:
+        return _response(404, {"message": f"Table '{table_id}' not found in restaurant '{restaurant_id}'"})
+    if not table_item.get("isActive", True):
+        return _response(409, {"message": f"Table '{table_id}' is not available for booking"})
+    min_seats = int(table_item.get("minSeats", 0))
+    max_seats = int(table_item.get("maxSeats", 0))
+    if not (min_seats <= guests <= max_seats):
+        return _response(400, {"message": f"Table '{table_id}' seats {min_seats}–{max_seats}, but {guests} guests were requested"})
 
     reservation_id = str(uuid.uuid4())[:8]
     locked_slots = get_interval_slots(time_slot, duration_minutes=duration_minutes, step_minutes=15)
