@@ -18,6 +18,16 @@ Parameters:
   AdminLambdaCodeKey:
     Type: String
     Description: S3 key of the zipped admin_handler.py
+  NotificationLambdaCodeKey:
+    Type: String
+    Description: S3 key of the zipped notification_handler.py and email_utils.py
+  ReminderLambdaCodeKey:
+    Type: String
+    Description: S3 key of the zipped reminder_handler.py and email_utils.py
+  SenderEmail:
+    Type: String
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    Description: From address for emails. Must be a verified Amazon SES identity in this region.
 
 Resources:
   # ==========================================
@@ -154,6 +164,19 @@ Resources:
                 Resource:
                   - !GetAtt TableFlowData.Arn
                   - !Sub '${TableFlowData.Arn}/index/*'
+        - PolicyName: ScheduleReminders
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: scheduler:CreateSchedule
+                Resource: !Sub 'arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${ReminderScheduleGroup}/*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt ReminderSchedulerRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: scheduler.amazonaws.com
 
   BookingAndCapacityFunction:
     Type: AWS::Lambda::Function
@@ -167,6 +190,9 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !Ref TableFlowData
+          SCHEDULE_GROUP: !Ref ReminderScheduleGroup
+          REMINDER_FUNCTION_ARN: !GetAtt ReminderWorkerFunction.Arn
+          SCHEDULER_ROLE_ARN: !GetAtt ReminderSchedulerRole.Arn
       Code:
         S3Bucket: !Ref LambdaArtifactsBucket
         S3Key: !Ref LambdaCodeKey
@@ -371,7 +397,7 @@ Resources:
       FunctionName: !Sub 'tableflow-admin-${EnvironmentName}'
       Runtime: python3.12
       Handler: admin_handler.lambda_handler
-      Role: !GetAtt BookingLambdaRole.Arn
+      Role: !GetAtt AdminLambdaRole.Arn
       Timeout: 10
       MemorySize: 256
       Code:
@@ -396,6 +422,178 @@ Resources:
         IntegrationType: AWS_PROXY
         IntegrationUri: !GetAtt AdminLambdaFunction.Arn
         PayloadFormatVersion: '2.0'
+
+  AdminLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'TableFlowAdminLambdaRole-${EnvironmentName}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DynamoDBTableAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                Resource: !GetAtt TableFlowData.Arn
+
+  # ==========================================
+  # 8. Email Confirmation (F-04)
+  # ==========================================
+  NotificationWorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'TableFlowNotificationRole-${EnvironmentName}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: StreamReadAndSendEmail
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:DescribeStream
+                  - dynamodb:GetRecords
+                  - dynamodb:GetShardIterator
+                  - dynamodb:ListStreams
+                Resource: !GetAtt TableFlowData.StreamArn
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt TableFlowData.Arn
+              # identity/* because the SES sandbox also authorizes the recipient identity
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/*'
+                Condition:
+                  StringEquals:
+                    ses:FromAddress: !Ref SenderEmail
+
+  NotificationWorkerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'TableFlow-NotificationWorker-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: notification_handler.lambda_handler
+      Role: !GetAtt NotificationWorkerRole.Arn
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref TableFlowData
+          SENDER_EMAIL: !Ref SenderEmail
+      Code:
+        S3Bucket: !Ref LambdaArtifactsBucket
+        S3Key: !Ref NotificationLambdaCodeKey
+
+  NotificationStreamMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt TableFlowData.StreamArn
+      FunctionName: !Ref NotificationWorkerFunction
+      StartingPosition: LATEST
+      BatchSize: 10
+      MaximumRetryAttempts: 3
+      FunctionResponseTypes:
+        - ReportBatchItemFailures
+      FilterCriteria:
+        Filters:
+          - Pattern: '{"dynamodb":{"Keys":{"PK":{"S":[{"prefix":"RES#"}]}}}}'
+
+  # ==========================================
+  # 9. Pre-Arrival Reminders (F-05)
+  # ==========================================
+  ReminderScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: !Sub 'tableflow-reminders-${EnvironmentName}'
+
+  ReminderWorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'TableFlowReminderRole-${EnvironmentName}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ReadReservationAndSendEmail
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt TableFlowData.Arn
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/*'
+                Condition:
+                  StringEquals:
+                    ses:FromAddress: !Ref SenderEmail
+
+  ReminderWorkerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'TableFlow-ReminderWorker-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: reminder_handler.lambda_handler
+      Role: !GetAtt ReminderWorkerRole.Arn
+      Timeout: 10
+      MemorySize: 256
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref TableFlowData
+          SENDER_EMAIL: !Ref SenderEmail
+      Code:
+        S3Bucket: !Ref LambdaArtifactsBucket
+        S3Key: !Ref ReminderLambdaCodeKey
+
+  ReminderSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'TableFlowSchedulerRole-${EnvironmentName}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: InvokeReminderWorker
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt ReminderWorkerFunction.Arn
 
 Outputs:
   TableName:

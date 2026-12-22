@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -13,6 +14,8 @@ dynamodb = boto3.resource("dynamodb")
 dynamodb_client = boto3.client("dynamodb")
 TABLE_NAME = os.environ["TABLE_NAME"]
 table = dynamodb.Table(TABLE_NAME)
+scheduler = boto3.client("scheduler")
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class DecimalEncoder(json.JSONEncoder):
@@ -72,6 +75,34 @@ def validate_booking_time(date_str: str, time_str: str, open_hour: str, close_ho
 
 def normalize_restaurant_id(raw_id: str | None) -> str:
     return (raw_id).strip().upper()
+
+# Implements: F-05
+def schedule_reminder(reservation_id: str, schedule_name: str, date_str: str, time_slot: str, hours_before: int):
+    """Creates the one-time reminder. Never raises: the booking is already committed."""
+    reservation_dt = datetime.strptime(f"{date_str} {time_slot}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
+    remind_at = reservation_dt.astimezone(timezone.utc) - timedelta(hours=hours_before)
+
+    # Booked too close to the reservation time: the confirmation email is enough
+    if remind_at <= datetime.now(timezone.utc):
+        return
+
+    try:
+        scheduler.create_schedule(
+            Name=schedule_name,
+            GroupName=os.environ["SCHEDULE_GROUP"],
+            ScheduleExpression=f"at({remind_at.strftime('%Y-%m-%dT%H:%M:%S')})",
+            ScheduleExpressionTimezone="UTC",
+            FlexibleTimeWindow={"Mode": "OFF"},
+            ActionAfterCompletion="DELETE",
+            Target={
+                "Arn": os.environ["REMINDER_FUNCTION_ARN"],
+                "RoleArn": os.environ["SCHEDULER_ROLE_ARN"],
+                "Input": json.dumps({"reservationId": reservation_id}),
+            },
+        )
+    except Exception as e:
+        print(f"Failed to schedule reminder for reservation {reservation_id}: {e!r}")
+
 
 # Implements: F-01
 def get_restaurant(query_params: dict):
@@ -167,7 +198,7 @@ def get_availability(query_params: dict):
         },
     )
 
-# Implements: F-03
+# Implements: F-03, F-04, F-05
 def create_reservation(event):
     body = json.loads(event.get("body") or "{}")
     claims = event["requestContext"]["authorizer"]["jwt"]["claims"]
@@ -178,6 +209,10 @@ def create_reservation(event):
     time_slot = body["timeSlot"]
     table_id = str(body["tableId"])
     guests = int(body["guests"])
+
+    customer_email = str(body.get("customerEmail") or claims.get("email", "")).strip()
+    if not EMAIL_PATTERN.match(customer_email):
+        return _response(400, {"message": "Missing or invalid customerEmail"})
 
     config = table.get_item(
         Key={"PK": f"RESTAURANT#{restaurant_id}", "SK": "CONFIG"}
@@ -198,6 +233,7 @@ def create_reservation(event):
 
     reservation_id = str(uuid.uuid4())[:8]
     locked_slots = get_interval_slots(time_slot, duration_minutes=duration_minutes, step_minutes=15)
+    schedule_name = f"reminder-{reservation_id}"
 
     transact_items = [
         {
@@ -225,7 +261,9 @@ def create_reservation(event):
                 "GSI2SK": {"S": f"DATE#{date_str}#RES#{reservation_id}"},
                 "restaurantId": {"S": restaurant_id},
                 "customerName": {"S": body["customerName"]},
+                "customerEmail": {"S": customer_email},
                 "phone": {"S": body["phone"]},
+                "scheduleName": {"S": schedule_name},
                 "date": {"S": date_str},
                 "timeSlot": {"S": time_slot},
                 "tableId": {"S": table_id},
@@ -245,6 +283,14 @@ def create_reservation(event):
                 return _response(409, {"message": "Table is already booked during this time window"})
         raise
 
+    schedule_reminder(
+        reservation_id,
+        schedule_name,
+        date_str,
+        time_slot,
+        int(config.get("reminderHoursBefore", 3)),
+    )
+
     return _response(
         201,
         {
@@ -258,7 +304,7 @@ def create_reservation(event):
         },
     )
 
-# Implements: F-01, F-02, F-03
+# Implements: F-01, F-02, F-03, F-05
 def lambda_handler(event, context):
     http_ctx = event.get("requestContext", {}).get("http", {})
     method = http_ctx.get("method", "")

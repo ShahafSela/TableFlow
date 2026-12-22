@@ -50,7 +50,7 @@ def is_manager(event) -> bool:
     return "Managers" in groups
 
 
-# Implements: F-09 (Admin update restaurant config)
+# Implements: F-05, F-09 (Admin update restaurant config)
 def update_restaurant(event):
     body = json.loads(event.get("body") or "{}")
     restaurant_id = normalize_restaurant_id(body.get("restaurantId"))
@@ -59,6 +59,7 @@ def update_restaurant(event):
     open_hour = body.get("openHour")
     close_hour = body.get("closeHour")
     slot_duration = body.get("slotDurationMinutes", 90)
+    reminder_hours = body.get("reminderHoursBefore", 3)
 
     if not name or not open_hour or not close_hour:
         return _response(400, {"message": "Missing required fields: name, openHour, closeHour"})
@@ -69,10 +70,13 @@ def update_restaurant(event):
         slot_duration = int(slot_duration)
         if slot_duration <= 0 or slot_duration % 15 != 0:
             raise ValueError()
-    except ValueError:
+        reminder_hours = int(reminder_hours)
+        if not 1 <= reminder_hours <= 72:
+            raise ValueError()
+    except (ValueError, TypeError):
         return _response(
             400,
-            {"message": "Invalid openHour/closeHour (HH:MM) or slotDurationMinutes (multiple of 15)"},
+            {"message": "Invalid openHour/closeHour (HH:MM), slotDurationMinutes (multiple of 15), or reminderHoursBefore (1-72)"},
         )
 
     table.put_item(
@@ -83,6 +87,7 @@ def update_restaurant(event):
             "openHour": open_hour,
             "closeHour": close_hour,
             "slotDurationMinutes": slot_duration,
+            "reminderHoursBefore": reminder_hours,
         }
     )
     return _response(200, {"message": "Restaurant updated", "restaurantId": restaurant_id})
