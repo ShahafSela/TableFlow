@@ -170,7 +170,10 @@ Resources:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
-                Action: scheduler:CreateSchedule
+                Action: 
+                  - scheduler:CreateSchedule
+                  - scheduler:DeleteSchedule
+                  - scheduler:GetSchedule
                 Resource: !Sub 'arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${ReminderScheduleGroup}/*'
               - Effect: Allow
                 Action: iam:PassRole
@@ -316,6 +319,73 @@ Resources:
       AuthorizationType: JWT
       AuthorizerId: !Ref CognitoJwtAuthorizer
       Target: !Sub 'integrations/${BookingLambdaIntegration}'
+
+  # F-06: Customer Self-Service Routes (Booking Lambda)
+  GetMyReservationsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'GET /reservations/my'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+      Target: !Sub 'integrations/${BookingLambdaIntegration}'
+
+  GetReservationByIdRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'GET /reservations/{reservationId}'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+      Target: !Sub 'integrations/${BookingLambdaIntegration}'
+
+  UpdateReservationByIdRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'PUT /reservations/{reservationId}'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+      Target: !Sub 'integrations/${BookingLambdaIntegration}'
+
+  DeleteReservationByIdRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'DELETE /reservations/{reservationId}'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+      Target: !Sub 'integrations/${BookingLambdaIntegration}'
+
+  # F-08, F-09, F-10: Admin Routes (Admin Lambda)
+  AdminGetTablesRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'GET /admin/tables'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+      Target: !Sub 'integrations/${AdminLambdaIntegration}'
+
+  AdminGetReservationsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'GET /admin/reservations'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+      Target: !Sub 'integrations/${AdminLambdaIntegration}'
+
+  AdminPatchReservationRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref TableFlowHttpApi
+      RouteKey: 'PATCH /admin/reservations/{reservationId}'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+      Target: !Sub 'integrations/${AdminLambdaIntegration}'
+
+
 # ==========================================
   # 6. Frontend Static Hosting (S3 + CloudFront + OAC)
   # ==========================================
@@ -407,6 +477,9 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !Ref TableFlowData
+          SCHEDULE_GROUP: !Ref ReminderScheduleGroup
+          REMINDER_FUNCTION_ARN: !GetAtt ReminderWorkerFunction.Arn
+          SCHEDULER_ROLE_ARN: !GetAtt ReminderSchedulerRole.Arn
 
   AdminLambdaApiPermission:
       Type: AWS::Lambda::Permission
@@ -448,7 +521,26 @@ Resources:
                   - dynamodb:PutItem
                   - dynamodb:UpdateItem
                   - dynamodb:DeleteItem
-                Resource: !GetAtt TableFlowData.Arn
+                  - dynamodb:TransactWriteItems
+                Resource: 
+                  - !GetAtt TableFlowData.Arn
+                  - !Sub '${TableFlowData.Arn}/index/*'
+        - PolicyName: ScheduleReminders 
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement: 
+              - Effect: Allow
+                Action:
+                  - scheduler:CreateSchedule
+                  - scheduler:DeleteSchedule
+                  - scheduler:GetSchedule
+                Resource: !Sub 'arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${ReminderScheduleGroup}/*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt ReminderSchedulerRole.Arn
+                Condition:
+                      StringEquals:
+                        iam:PassedToService: scheduler.amazonaws.com
 
   # ==========================================
   # 8. Email Confirmation (F-04)
@@ -488,6 +580,9 @@ Resources:
                 Condition:
                   StringEquals:
                     ses:FromAddress: !Ref SenderEmail
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt NotificationStreamDLQ.Arn
 
   NotificationWorkerFunction:
     Type: AWS::Lambda::Function
@@ -502,6 +597,8 @@ Resources:
         Variables:
           TABLE_NAME: !Ref TableFlowData
           SENDER_EMAIL: !Ref SenderEmail
+          SES_CONFIG_SET: !Ref TableFlowSesConfigSet
+          FRONTEND_URL: !Sub 'https://${FrontendDistribution.DomainName}'
       Code:
         S3Bucket: !Ref LambdaArtifactsBucket
         S3Key: !Ref NotificationLambdaCodeKey
@@ -519,7 +616,9 @@ Resources:
       FilterCriteria:
         Filters:
           - Pattern: '{"dynamodb":{"Keys":{"PK":{"S":[{"prefix":"RES#"}]}}}}'
-
+      DestinationConfig:
+        OnFailure:
+          Destination: !GetAtt NotificationStreamDLQ.Arn
   # ==========================================
   # 9. Pre-Arrival Reminders (F-05)
   # ==========================================
@@ -569,6 +668,8 @@ Resources:
         Variables:
           TABLE_NAME: !Ref TableFlowData
           SENDER_EMAIL: !Ref SenderEmail
+          SES_CONFIG_SET: !Ref TableFlowSesConfigSet
+          FRONTEND_URL: !Sub 'https://${FrontendDistribution.DomainName}'
       Code:
         S3Bucket: !Ref LambdaArtifactsBucket
         S3Key: !Ref ReminderLambdaCodeKey
@@ -595,6 +696,61 @@ Resources:
               - Effect: Allow
                 Action: lambda:InvokeFunction
                 Resource: !GetAtt ReminderWorkerFunction.Arn
+
+  # ==========================================
+  # 9. DeadLetterQueue
+  # ==========================================
+  NotificationStreamDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub 'TableFlowStreamDLQ-${EnvironmentName}'
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 259200 # 3 days
+
+ # ==========================================
+  # 10. SES config
+  # ==========================================
+  TableFlowSesEventsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'TableFlowSesEvents-${EnvironmentName}'
+
+  TableFlowSesEventsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref TableFlowSesEventsTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ses.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref TableFlowSesEventsTopic
+            Condition:
+              StringEquals:
+                AWS:SourceAccount: !Ref AWS::AccountId
+
+  TableFlowSesConfigSet:
+    Type: AWS::SES::ConfigurationSet
+    Properties:
+      Name: !Sub 'tableflow-${EnvironmentName}'
+
+  TableFlowSesEventDestination:
+    Type: AWS::SES::ConfigurationSetEventDestination
+    Properties:
+      ConfigurationSetName: !Ref TableFlowSesConfigSet
+      EventDestination:
+        Name: SesEventsToSns
+        Enabled: true
+        MatchingEventTypes:
+          - bounce
+          - complaint
+          - delivery
+          - reject
+        SnsDestination:
+          TopicARN: !Ref TableFlowSesEventsTopic
 
 Outputs:
   TableName:

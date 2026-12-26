@@ -1,6 +1,6 @@
 # TableFlow — Team Handoff & Project Status
 
-> Last updated: 2026-12-22. Keep this file current whenever a feature ships or the architecture changes.
+> Last updated: 2026-12-26. Keep this file current whenever a feature ships or the architecture changes.
 
 ---
 
@@ -80,22 +80,29 @@ All users authenticate through **Amazon Cognito**. There are no anonymous tokens
 
 ### Test Users (dev environment)
 
-Stored in `test-users.txt` (gitignored — do not commit).
+Test user credentials are stored **only** in `test-users.txt` (gitignored — never commit credentials or passwords to tracked files).
 
-| Email | Group | Password |
-|---|---|---|
-| `test@tableflow.com` | Customers | `Test1234!` |
-| `admin_tests@tableflow.com` | Managers | `Admin1234!` |
-| `omer.efe1320@gmail.com` | Managers | `Test1234!` |
+| Email | Group |
+|---|---|
+| `test@tableflow.com` | Customers |
+| `admin_tests@tableflow.com` | Managers |
+| `omer.efe1320@gmail.com` | Managers |
 
-Get a JWT for local testing:
+**How tests get these credentials:** `scripts/test_booking.py` first checks the environment variables (`TEST_CUSTOMER_EMAIL` / `TEST_CUSTOMER_PASSWORD`, `TEST_MANAGER_EMAIL` / `TEST_MANAGER_PASSWORD`). If they are not set, it automatically reads the first `Customers` and first `Managers` entries (Email/Password/Group) from `test-users.txt` — so a plain `python scripts/test_booking.py` works with no manual env setup. To override (e.g. in CI), set the env vars.
+
+Get a JWT for manual local testing:
 ```python
+import os
 import boto3
+
 cognito = boto3.client("cognito-idp", region_name="eu-north-1")
 result = cognito.initiate_auth(
-    ClientId="643677lknkrtrc5lrcc471mns5",
+    ClientId=os.environ["COGNITO_CLIENT_ID"],
     AuthFlow="USER_PASSWORD_AUTH",
-    AuthParameters={"USERNAME": "test@tableflow.com", "PASSWORD": "Test1234!"},
+    AuthParameters={
+        "USERNAME": os.environ["TEST_CUSTOMER_EMAIL"],
+        "PASSWORD": os.environ["TEST_CUSTOMER_PASSWORD"],
+    },
 )
 token = result["AuthenticationResult"]["IdToken"]
 ```
@@ -107,7 +114,7 @@ token = result["AuthenticationResult"]["IdToken"]
 | ID | Feature | Status | Handler |
 |---|---|---|---|
 | F-01 | GET /restaurant — public restaurant details | ✅ Done & tested | `booking_handler.py` |
-| F-02 | GET /availability — real-time table availability | ✅ Done & tested | `booking_handler.py` |
+| F-02 | GET /availability — real-time table availability + alternative slots | ✅ Done & tested | `booking_handler.py` |
 | F-03 | POST /reservations — atomic booking (TransactWriteItems) | ✅ Done & tested | `booking_handler.py` |
 | F-04 | Email confirmation via DynamoDB Streams + SES | ✅ Deployed (not live-tested — SES sender identity pending verification) | `notification_handler.py` |
 | F-05 | Pre-arrival reminder via EventBridge Scheduler + SES | ✅ Deployed (not live-tested — SES sender identity pending verification) | `reminder_handler.py` |
@@ -150,6 +157,40 @@ A single reservation holds **6 slot locks** (one per 15-minute block across a 90
 
 ---
 
+## 7a. Alternative Slot Suggestions (F-02)
+
+When `GET /availability` returns zero available tables for the requested time, `get_availability` now automatically calls `find_alternative_slots` and returns up to **4 nearby time slots** where at least one matching table is free.
+
+**How it works:**
+- Scans a ±120-minute window around the requested time in 15-minute increments.
+- Each candidate time is validated against opening hours and the past-time rule before checking locks.
+- Lock results are cached per slot within the request to avoid duplicate DynamoDB queries.
+- Results are sorted by closest distance to the requested time, with earlier slots preferred as a tie-breaker.
+- Only triggered when `availableTables` is empty **and** at least one table matches the guest count (i.e. the restaurant has capacity in principle — it's just this slot that's full).
+
+**Response shape:**
+```json
+{
+  "restaurantId": "MAIN",
+  "date": "2026-12-23",
+  "time": "20:00",
+  "guests": 2,
+  "availableTables": [],
+  "alternatives": [
+    { "timeSlot": "19:45", "availableTables": [...] },
+    { "timeSlot": "20:15", "availableTables": [...] },
+    { "timeSlot": "19:30", "availableTables": [...] },
+    { "timeSlot": "20:30", "availableTables": [...] }
+  ]
+}
+```
+
+`alternatives` is always present in the response (empty array when the requested time has available tables, or when no nearby alternatives exist).
+
+**Frontend note:** when `availableTables` is empty and `alternatives` is non-empty, show the alternatives as clickable suggestions. Each item in `alternatives` has the same structure as a normal availability result — `timeSlot` + `availableTables` list.
+
+---
+
 ## 8. Tests Run
 
 Integration test script: `scripts/test_booking.py`. Runs against the live dev API, obtains fresh JWTs automatically.
@@ -159,7 +200,7 @@ cd C:\Users\shach\DEV\TableFlow
 python scripts/test_booking.py
 ```
 
-**Last run: 2026-12-22 — 15/15 passed.**
+**Last run: 2026-12-26 — 15/15 passed.**
 
 | ID | Test | Result |
 |---|---|---|
@@ -188,10 +229,9 @@ python scripts/test_booking.py
 | # | Severity | Description |
 |---|---|---|
 | 1 | 🟡 | `reservation_id` uses only 8 chars of a UUID (`[:8]`). Collision risk under load. Should use full UUID or add `attribute_not_exists(PK)` to the RES Put in the transaction. |
-| 2 | 🟡 | F-04/F-05 require a **verified SES sender identity** for `admin_tests@tableflow.com` (or whichever `SENDER_EMAIL` is passed at deploy time). Until verified, all emails are silently dropped by SES. Verify via the SES console or `aws sesv2 create-email-identity`. |
+| 2 | 🟡 | F-04/F-05 require a **verified SES sender identity** . Until verified, all emails are silently dropped by SES. Verify via the SES console or `aws sesv2 create-email-identity`. |
 | 3 | 🟡 | `GET /availability` queries each of the 6 lock slots with a separate `Query` call (up to 6 round trips). Can be batched or parallelised if latency becomes an issue. |
-| 4 | 🟠 | `AdminLambdaRole` does not include `dynamodb:TransactWriteItems`. Will be needed when F-10 (manager cancel) is implemented. Add it before that work starts. |
-| 5 | 🟡 | No integration tests exist yet for the admin routes (F-09, F-11). Should be added to `scripts/test_booking.py` or a separate `scripts/test_admin.py`. |
+| 4 | 🟡 | No integration tests exist yet for the admin routes (F-09, F-11). Should be added to `scripts/test_booking.py` or a separate `scripts/test_admin.py`. |
 
 ---
 
@@ -213,6 +253,16 @@ The script:
 
 **macOS/Linux:** use `scripts/deploy_MAC_OS.sh` instead.
 
+### Infra bugs fixed (2026-12-26)
+
+Three `UPDATE_FAILED` errors were found and resolved during a deploy attempt. Document here so they are not reintroduced:
+
+| Resource | Bug | Fix |
+|---|---|---|
+| `NotificationStreamMapping` | `DeadLetterConfig` is not a valid property on `AWS::Lambda::EventSourceMapping` for DynamoDB stream sources | Replaced with `DestinationConfig.OnFailure.Destination` |
+| `NotificationWorkerRole` | `ses:SendEmail` IAM action only accepts `identity/*` as a resource; including a `configuration-set/*` ARN in the same `Resource` list causes IAM to reject it as a prohibited field | Removed the config-set ARN — config set name is passed at call time, not enforced via IAM resource |
+| `ReminderWorkerRole` | Same SES resource list issue as above | Same fix |
+
 ---
 
 ## 11. Work Method
@@ -223,7 +273,7 @@ The script:
 - **Input validation at the Lambda boundary:** the API Gateway JWT authorizer handles authentication; the Lambda handler validates all payload fields, types, and business rules. The frontend is not a trust boundary.
 - **Atomic writes:** all booking creation and lock-release operations use `TransactWriteItems` — never individual `PutItem`/`DeleteItem` calls.
 - **Email always from JWT:** `customerEmail` is taken from the Cognito `email` claim, never from the client request body, to prevent spoofing.
-- **Test before merge:** run `python scripts/test_booking.py` against dev before pushing backend changes. All 15 tests must pass.
+- **Test before merge:** run `python scripts/test_booking.py` against dev before pushing backend changes. All 15 tests must pass. The test script reads `ApiEndpoint`/`UserPoolClientId` from `outputs.json` (or `API_ENDPOINT`/`COGNITO_CLIENT_ID` env vars). Test credentials come from `TEST_CUSTOMER_EMAIL`/`TEST_CUSTOMER_PASSWORD` and `TEST_MANAGER_EMAIL`/`TEST_MANAGER_PASSWORD` if set, otherwise the script automatically uses the first `Customers` and first `Managers` entries from the gitignored `test-users.txt` — never hard-code credentials or stack identifiers in tracked files.
 - **gitignored secrets:** `test-users.txt`, `outputs.json`, `.env.local`, `*.zip` are all gitignored. Never commit credentials.
 
 ---

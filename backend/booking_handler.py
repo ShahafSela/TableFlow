@@ -117,7 +117,79 @@ def get_restaurant(query_params: dict):
     return _response(200, {"restaurantId": restaurant_id, **item})
 
 
-# Implements: F-02
+# Implements: F-02 (with nearest alternative slots when requested time is full)
+def find_alternative_slots(
+    restaurant_id: str,
+    date_str: str,
+    requested_time: str,
+    guests: int,
+    matching_tables: list[dict],
+    open_hour: str,
+    close_hour: str,
+    duration_minutes: int = 90,
+    window_minutes: int = 120,
+    max_results: int = 4,
+) -> list[dict]:
+    req_dt = datetime.strptime(f"{date_str} {requested_time}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
+    slot_locks_cache: dict[str, set[str]] = {}
+
+    def get_locked_sks(slot: str) -> set[str]:
+        if slot not in slot_locks_cache:
+            locks_res = table.query(
+                KeyConditionExpression=Key("PK").eq(f"LOCK#{restaurant_id}#{date_str}#{slot}")
+            )
+            slot_locks_cache[slot] = {item["SK"] for item in locks_res.get("Items", [])}
+        return slot_locks_cache[slot]
+
+    candidates = []
+    for offset in range(-window_minutes, window_minutes + 1, 15):
+        if offset == 0:
+            continue
+
+        candidate_dt = req_dt + timedelta(minutes=offset)
+        candidate_time = candidate_dt.strftime("%H:%M")
+
+        # Skip dates that cross midnight or fail opening-hours / past-time checks
+        if candidate_dt.strftime("%Y-%m-%d") != date_str:
+            continue
+        if validate_booking_time(date_str, candidate_time, open_hour, close_hour, duration_minutes):
+            continue
+
+        slots = get_interval_slots(candidate_time, duration_minutes=duration_minutes, step_minutes=15)
+        locked_sks = set()
+        for slot in slots:
+            locked_sks.update(get_locked_sks(slot))
+
+        free_tables = [
+            {
+                "tableId": t["SK"].replace("TABLE#", ""),
+                "tableNumber": t.get("tableNumber"),
+                "minSeats": t.get("minSeats"),
+                "maxSeats": t.get("maxSeats"),
+            }
+            for t in matching_tables
+            if t["SK"] not in locked_sks
+        ]
+
+        if free_tables:
+            candidates.append({
+                "timeSlot": candidate_time,
+                "availableTables": free_tables,
+                "_diff": abs(offset),
+                "_offset": offset,
+            })
+
+    # Sort by closest distance to requested_time, then earlier before later
+    candidates.sort(key=lambda c: (c["_diff"], c["_offset"]))
+
+    return [
+        {
+            "timeSlot": c["timeSlot"],
+            "availableTables": c["availableTables"],
+        }
+        for c in candidates[:max_results]
+    ]
+
 def get_availability(query_params: dict):
     restaurant_id = normalize_restaurant_id((query_params or {}).get("restaurantId"))
     date_str = (query_params or {}).get("date")
@@ -187,6 +259,19 @@ def get_availability(query_params: dict):
         if t["SK"] not in locked_table_sks
     ]
 
+    alternatives = []
+    if not available_tables and matching_tables:
+        alternatives = find_alternative_slots(
+            restaurant_id=restaurant_id,
+            date_str=date_str,
+            requested_time=time_str,
+            guests=guests,
+            matching_tables=matching_tables,
+            open_hour=config.get("openHour", "12:00"),
+            close_hour=config.get("closeHour", "23:00"),
+            duration_minutes=duration_minutes,
+        )
+
     return _response(
         200,
         {
@@ -195,6 +280,7 @@ def get_availability(query_params: dict):
             "time": time_str,
             "guests": guests,
             "availableTables": available_tables,
+            "alternatives": alternatives,
         },
     )
 
