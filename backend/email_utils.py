@@ -1,31 +1,24 @@
-# Implements: F-04, F-05 (shared SES helpers for the notification and reminder workers)
+# Implements: F-04, F-05 (shared Gmail SMTP helpers for the notification and reminder workers)
 import os
-
-import boto3
-
-ses = boto3.client("sesv2")
+import smtplib
+from email.message import EmailMessage
 
 
 # Implements: F-04, F-05
 def send_email(to_address: str, subject: str, body: str):
-    sender = os.environ["SENDER_EMAIL"]
-    params = {
-        "FromEmailAddress": sender,
-        "ReplyToAddresses": [sender],
-        "Destination": {"ToAddresses": [to_address]},
-        "Content": {
-            "Simple": {
-                "Subject": {"Data": subject, "Charset": "UTF-8"},
-                "Body": {"Text": {"Data": body, "Charset": "UTF-8"}},
-            }
-        },
-    }
+    sender = os.environ["SMTP_EMAIL"]
+    app_password = os.environ["SMTP_APP_PASSWORD"]
 
-    config_set = os.environ.get("SES_CONFIG_SET")
-    if config_set:
-        params["ConfigurationSetName"] = config_set
+    msg = EmailMessage()
+    msg["From"] = f"TableFlow <{sender}>"
+    msg["Reply-To"] = sender
+    msg["To"] = to_address
+    msg["Subject"] = subject
+    msg.set_content(body, charset="utf-8")
 
-    ses.send_email(**params)
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as server:
+        server.login(sender, app_password)
+        server.send_message(msg)
 
 
 # Implements: F-04, F-05

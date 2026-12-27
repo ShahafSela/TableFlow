@@ -1,10 +1,21 @@
 Set-Location $PSScriptRoot\..
 
-# ── Require SENDER_EMAIL ─────────────────────────────────────────────────────
-if (-not $env:SENDER_EMAIL) {
-    Write-Error "SENDER_EMAIL environment variable is not set. Example: `$env:SENDER_EMAIL = 'noreply@yourdomain.com'"
-    exit 1
+# ── Load .env (do not overwrite vars already set in the session) ──────────────
+$envFile = Join-Path $PSScriptRoot "..\\.env"
+if (Test-Path $envFile) {
+    Get-Content $envFile | ForEach-Object {
+        if ($_ -match '^\s*([^#][^=]+)=(.*)$') {
+            $k = $Matches[1].Trim(); $v = $Matches[2].Trim()
+            if (-not [System.Environment]::GetEnvironmentVariable($k)) {
+                [System.Environment]::SetEnvironmentVariable($k, $v, "Process")
+            }
+        }
+    }
 }
+
+# ── Require SMTP credentials ──────────────────────────────────────────────────
+if (-not $env:SMTP_EMAIL)        { Write-Error "SMTP_EMAIL is not set.";        exit 1 }
+if (-not $env:SMTP_APP_PASSWORD) { Write-Error "SMTP_APP_PASSWORD is not set."; exit 1 }
 
 $TS               = Get-Date -Format 'yyyyMMddHHmmss'
 $BOOKING_ZIP      = "booking-lambda-$TS.zip"
@@ -79,7 +90,8 @@ aws cloudformation deploy `
         AdminLambdaCodeKey=$ADMIN_ZIP `
         NotificationLambdaCodeKey=$NOTIFICATION_ZIP `
         ReminderLambdaCodeKey=$REMINDER_ZIP `
-        SenderEmail=$env:SENDER_EMAIL
+        SmtpEmail=$env:SMTP_EMAIL `
+        SmtpAppPassword=$env:SMTP_APP_PASSWORD
 
 if ($LASTEXITCODE -ne 0) { Write-Error "CloudFormation deploy failed."; exit 1 }
 

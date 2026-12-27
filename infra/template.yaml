@@ -10,6 +10,13 @@ Parameters:
       - staging
       - prod
     Description: Environment name used as suffix for all AWS resources
+  SmtpEmail:
+    Type: String
+    Description: Gmail address used to send transactional emails via SMTP.
+  SmtpAppPassword:
+    Type: String
+    NoEcho: true
+    Description: Gmail 16-character App Password (without spaces).
 
   LambdaCodeKey:
     Type: String
@@ -24,10 +31,6 @@ Parameters:
   ReminderLambdaCodeKey:
     Type: String
     Description: S3 key of the zipped reminder_handler.py and email_utils.py
-  SenderEmail:
-    Type: String
-    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
-    Description: From address for emails. Must be a verified Amazon SES identity in this region.
 
 Resources:
   # ==========================================
@@ -573,13 +576,6 @@ Resources:
               - Effect: Allow
                 Action: dynamodb:GetItem
                 Resource: !GetAtt TableFlowData.Arn
-              # identity/* because the SES sandbox also authorizes the recipient identity
-              - Effect: Allow
-                Action: ses:SendEmail
-                Resource: !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/*'
-                Condition:
-                  StringEquals:
-                    ses:FromAddress: !Ref SenderEmail
               - Effect: Allow
                 Action: sqs:SendMessage
                 Resource: !GetAtt NotificationStreamDLQ.Arn
@@ -596,8 +592,8 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !Ref TableFlowData
-          SENDER_EMAIL: !Ref SenderEmail
-          SES_CONFIG_SET: !Ref TableFlowSesConfigSet
+          SMTP_EMAIL: !Ref SmtpEmail
+          SMTP_APP_PASSWORD: !Ref SmtpAppPassword
           FRONTEND_URL: !Sub 'https://${FrontendDistribution.DomainName}'
       Code:
         S3Bucket: !Ref LambdaArtifactsBucket
@@ -648,12 +644,6 @@ Resources:
               - Effect: Allow
                 Action: dynamodb:GetItem
                 Resource: !GetAtt TableFlowData.Arn
-              - Effect: Allow
-                Action: ses:SendEmail
-                Resource: !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/*'
-                Condition:
-                  StringEquals:
-                    ses:FromAddress: !Ref SenderEmail
 
   ReminderWorkerFunction:
     Type: AWS::Lambda::Function
@@ -667,8 +657,8 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !Ref TableFlowData
-          SENDER_EMAIL: !Ref SenderEmail
-          SES_CONFIG_SET: !Ref TableFlowSesConfigSet
+          SMTP_EMAIL: !Ref SmtpEmail
+          SMTP_APP_PASSWORD: !Ref SmtpAppPassword
           FRONTEND_URL: !Sub 'https://${FrontendDistribution.DomainName}'
       Code:
         S3Bucket: !Ref LambdaArtifactsBucket
@@ -706,51 +696,6 @@ Resources:
       QueueName: !Sub 'TableFlowStreamDLQ-${EnvironmentName}'
       SqsManagedSseEnabled: true
       MessageRetentionPeriod: 259200 # 3 days
-
- # ==========================================
-  # 10. SES config
-  # ==========================================
-  TableFlowSesEventsTopic:
-    Type: AWS::SNS::Topic
-    Properties:
-      TopicName: !Sub 'TableFlowSesEvents-${EnvironmentName}'
-
-  TableFlowSesEventsTopicPolicy:
-    Type: AWS::SNS::TopicPolicy
-    Properties:
-      Topics:
-        - !Ref TableFlowSesEventsTopic
-      PolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: ses.amazonaws.com
-            Action: sns:Publish
-            Resource: !Ref TableFlowSesEventsTopic
-            Condition:
-              StringEquals:
-                AWS:SourceAccount: !Ref AWS::AccountId
-
-  TableFlowSesConfigSet:
-    Type: AWS::SES::ConfigurationSet
-    Properties:
-      Name: !Sub 'tableflow-${EnvironmentName}'
-
-  TableFlowSesEventDestination:
-    Type: AWS::SES::ConfigurationSetEventDestination
-    Properties:
-      ConfigurationSetName: !Ref TableFlowSesConfigSet
-      EventDestination:
-        Name: SesEventsToSns
-        Enabled: true
-        MatchingEventTypes:
-          - bounce
-          - complaint
-          - delivery
-          - reject
-        SnsDestination:
-          TopicARN: !Ref TableFlowSesEventsTopic
 
 Outputs:
   TableName:
