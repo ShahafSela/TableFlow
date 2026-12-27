@@ -1,0 +1,50 @@
+@import './fonts.css';
+
+:root {
+  /* Surfaces */
+  --paper: #faf9f5;
+  --surface: #ffffff;
+  --sunken: #f3f2ec;
+  --sand: #ece5d6;
+
+  /* Ink */
+  --ink: #16181d;
+  --ink-2: #55585e;
+  --ink-3: #8b8d89;
+
+  /* Lines */
+  --line: #e6e4dc;
+  --line-strong: #d4d2c9;
+
+  /* Accent */
+  --accent: #1e5b47;
+  --accent-hover: #174a39;
+  --accent-soft: #e8f0eb;
+  --accent-mid: #b9d2c5;
+
+  /* Status */
+  --danger: #b42318;
+  --danger-soft: #fbe9e7;
+  --warning: #8a4b00;
+  --warning-soft: #fbf0dd;
+
+  /* Type */
+  --font-sans: 'Assistant', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Frank Ruhl Libre', 'Times New Roman', serif;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+  --text-3xl: 34px;
+
+  /* Shape & motion */
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --r-pill: 999px;
+  --ring: 0 0 0 3px rgba(30, 91, 71, 0.25);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --tap: 44px;
+}

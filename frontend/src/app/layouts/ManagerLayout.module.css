@@ -1,0 +1,154 @@
+/* Implements: F-07 — manager shell. Desktop first, collapses to a top bar. */
+
+.shell {
+  min-height: 100dvh;
+  background: var(--paper);
+}
+
+.sidebar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+.brandBlock {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.brand {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.venue {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.nav {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.navLink {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.navLink:hover {
+  color: var(--ink);
+  background: var(--sunken);
+}
+
+.navLink[aria-current='page'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.footer {
+  display: none;
+}
+
+.main {
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .shell {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+  }
+
+  .sidebar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 32px;
+    height: 100dvh;
+    padding: 28px 16px 20px;
+    border-bottom: 0;
+    border-inline-end: 1px solid var(--line);
+  }
+
+  .brandBlock {
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 12px;
+  }
+
+  .brand {
+    font-size: 22px;
+  }
+
+  .nav {
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .navLink {
+    height: 40px;
+  }
+
+  .footer {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: auto;
+    padding: 16px 12px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .footerLink {
+    color: var(--ink-2);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .footerLink:hover {
+    color: var(--ink);
+  }
+
+  .user {
+    margin: 8px 0 0;
+    font-size: var(--text-sm);
+    color: var(--ink-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: ltr;
+    text-align: right;
+  }
+
+  .signOut {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-size: var(--text-sm);
+    font-weight: 700;
+  }
+}

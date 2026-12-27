@@ -1,0 +1,78 @@
+/* Implements: F-06, F-07 — customer shell */
+
+.shell {
+  min-height: 100dvh;
+  background: var(--paper);
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: rgba(250, 249, 245, 0.92);
+  backdrop-filter: blur(12px);
+}
+
+.inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 1080px;
+  height: 56px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+.brand {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  letter-spacing: -0.01em;
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.link,
+.account {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.link:hover {
+  color: var(--ink);
+}
+
+.link[aria-current='page'] {
+  color: var(--ink);
+}
+
+.account {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@media (min-width: 960px) {
+  .inner {
+    height: 72px;
+    padding: 0 40px;
+  }
+
+  .brand {
+    font-size: 22px;
+  }
+}

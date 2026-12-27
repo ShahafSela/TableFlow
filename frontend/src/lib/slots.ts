@@ -1,0 +1,42 @@
+export type SlotConfig = {
+  openHour: string
+  closeHour: string
+  slotDurationMinutes: number
+}
+
+function parseMinutes(value: string): number {
+  const match = /^(\d{2}):(\d{2})$/.exec(value)
+  if (!match) {
+    throw new Error(`Invalid time value: ${value}`)
+  }
+
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  return hours * 60 + minutes
+}
+
+function formatMinutes(total: number): string {
+  const hours = Math.floor(total / 60)
+  const minutes = total % 60
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+}
+
+export function generateTimeSlots(config: SlotConfig): string[] {
+  const open = parseMinutes(config.openHour)
+  const close = parseMinutes(config.closeHour)
+  const duration = config.slotDurationMinutes
+
+  if (duration <= 0) {
+    return []
+  }
+
+  const slots: string[] = []
+  for (let start = open; start + duration <= close; start += duration) {
+    slots.push(formatMinutes(start))
+  }
+  return slots
+}
+
+export function isValidBookingSlot(time: string, config: SlotConfig): boolean {
+  return generateTimeSlots(config).includes(time)
+}

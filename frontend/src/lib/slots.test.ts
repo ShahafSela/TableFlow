@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest'
+import { generateTimeSlots, isValidBookingSlot } from './slots'
+
+const restaurantHours = {
+  openHour: '12:00',
+  closeHour: '23:00',
+  slotDurationMinutes: 90,
+}
+
+describe('generateTimeSlots', () => {
+  it('starts at opening time and steps by seating duration', () => {
+    expect(generateTimeSlots(restaurantHours)[0]).toBe('12:00')
+    expect(generateTimeSlots(restaurantHours)[1]).toBe('13:30')
+  })
+
+  it('omits slots whose seating would finish after closing', () => {
+    const slots = generateTimeSlots(restaurantHours)
+
+    expect(slots).toContain('21:00')
+    expect(slots).not.toContain('22:30')
+    expect(slots.at(-1)).toBe('21:00')
+  })
+
+  it('returns no slots when duration cannot fit before close', () => {
+    expect(
+      generateTimeSlots({
+        openHour: '22:00',
+        closeHour: '23:00',
+        slotDurationMinutes: 90,
+      }),
+    ).toEqual([])
+  })
+})
+
+describe('isValidBookingSlot', () => {
+  it('accepts a generated slot inside operating hours', () => {
+    expect(isValidBookingSlot('18:00', restaurantHours)).toBe(true)
+  })
+
+  it('rejects times that are off the seating grid or past the last valid slot', () => {
+    expect(isValidBookingSlot('18:15', restaurantHours)).toBe(false)
+    expect(isValidBookingSlot('22:30', restaurantHours)).toBe(false)
+    expect(isValidBookingSlot('11:00', restaurantHours)).toBe(false)
+  })
+})
