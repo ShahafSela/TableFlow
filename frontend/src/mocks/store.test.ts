@@ -153,4 +153,27 @@ describe('createMockStore', () => {
         .availableTables.map((table) => table.tableId),
     ).toEqual(['1'])
   })
+
+  it('releases the table of a no-show, but only 15 minutes after the start', () => {
+    const slot = { date: '2026-12-21', timeSlot: '18:00' }
+    const tableId = '3'
+    const booking = store.createReservation({
+      ...slot,
+      userId: 'user-1',
+      customerName: 'Ada Lovelace',
+      phone: '0501234567',
+      guests: 3,
+      tableId,
+    })
+    const at = (time: string) => new Date(`2026-12-21T${time}:00`)
+    const free = () =>
+      store.getAvailability({ date: slot.date, time: slot.timeSlot, guests: 3 }).availableTables.map((t) => t.tableId)
+
+    expect(() => store.markNoShow(booking.reservationId, at('18:14'))).toThrow('15 minutes')
+    expect(free()).not.toContain(tableId)
+
+    expect(store.markNoShow(booking.reservationId, at('18:15')).status).toBe('NO_SHOW')
+    expect(free()).toContain(tableId)
+    expect(() => store.markNoShow(booking.reservationId, at('18:30'))).toThrow('Cannot mark as no-show')
+  })
 })

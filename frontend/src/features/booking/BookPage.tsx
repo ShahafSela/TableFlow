@@ -13,10 +13,11 @@ import { nearbySlots } from '../../lib/nearbySlots'
 import { generateTimeSlots } from '../../lib/slots'
 import { isValidDate, isValidEmail, isValidGuestCount, isValidPhone, isValidTime } from '../../lib/validation'
 import { ApiError } from '../../services/errors'
+import { slotStarted } from './slotRules'
 import pages from '../../styles/pages.module.css'
 
 export function BookPage() {
-  const { reservations, availability, restaurant } = useServices()
+  const { reservations, availability, restaurant, mode } = useServices()
   const { session } = useAuth()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -49,9 +50,15 @@ export function BookPage() {
   const emailError = touched && email && !isValidEmail(email) ? 'כתובת אימייל לא תקינה' : undefined
 
   async function findAlternatives() {
+    const requested = await availability.getAvailability({ date, time, guests })
+    if (requested.alternatives?.length) {
+      return requested.alternatives.map((item) => item.timeSlot).sort()
+    }
     const slots = generateTimeSlots(await restaurant.getRestaurant())
     const checked = await Promise.all(
-      nearbySlots(slots, time).map(async (slot) => {
+      nearbySlots(slots, time)
+        .filter((slot) => !slotStarted(date, slot, new Date()))
+        .map(async (slot) => {
         const result = await availability.getAvailability({ date, time: slot, guests })
         return result.availableTables.length > 0 ? slot : null
       }),
@@ -79,7 +86,11 @@ export function BookPage() {
           tableId,
         }),
       )
-      navigate(`/reservations/${result.reservationId}/confirmed`, { replace: true })
+      // The confirmation screen cannot re-read a live booking yet, so hand it over.
+      navigate(`/reservations/${result.reservationId}/confirmed`, {
+        replace: true,
+        state: { date: result.date, timeSlot: result.timeSlot, guests: result.guests },
+      })
     } catch (caught) {
       setError(errorMessage(caught))
       if (caught instanceof ApiError && caught.status === 409) {
@@ -147,8 +158,17 @@ export function BookPage() {
       <form className={pages.form} onSubmit={onSubmit} noValidate>
         <TextField label="שם מלא" autoComplete="name" value={name} error={nameError} onChange={(e) => setName(e.target.value)} />
         <TextField label="טלפון" type="tel" dir="ltr" autoComplete="tel" value={phone} error={phoneError} onChange={(e) => setPhone(e.target.value)} />
-        <TextField label="אימייל" type="email" dir="ltr" autoComplete="email" value={email} error={emailError} onChange={(e) => setEmail(e.target.value)} />
-        <p className={pages.muted}>אפשר לשנות או לבטל את ההזמנה בכל עת מ״ההזמנות שלי״.</p>
+        {mode.dataMode === 'mock' ? (
+          <TextField label="אימייל" type="email" dir="ltr" autoComplete="email" value={email} error={emailError} onChange={(e) => setEmail(e.target.value)} />
+        ) : (
+          // The live API takes the address from the signed-in account and ignores this form.
+          <p className={pages.muted}>
+            אימייל לאישור: <bdi>{session?.email}</bdi>
+          </p>
+        )}
+        {mode.dataMode === 'mock' ? (
+          <p className={pages.muted}>אפשר לשנות או לבטל את ההזמנה בכל עת מ״ההזמנות שלי״.</p>
+        ) : null}
         <Button type="submit" block disabled={pending}>
           {pending ? 'שומרים…' : 'אישור הזמנה'}
         </Button>

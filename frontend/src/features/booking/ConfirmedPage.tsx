@@ -1,16 +1,18 @@
 // Implements: F-03, F-04, F-05 (confirmation; email services are not claimed until live)
-import { useParams } from 'react-router-dom'
+import { useLocation, useParams } from 'react-router-dom'
 import { useServices } from '../../app/useServices'
 import { ButtonLink } from '../../components/Button'
 import { Loading, RetryBanner } from '../../components/Feedback'
 import { formatShortDate, partyLabel, weekdayShort } from '../../lib/dates'
 import { useResource } from '../../lib/useResource'
+import type { Reservation } from '../../services/types'
 import pages from '../../styles/pages.module.css'
 
 export function ConfirmedPage() {
   const { id = '' } = useParams()
-  const { reservations } = useServices()
-  const resource = useResource(() => reservations.getById(id), id)
+  const { reservations, mode } = useServices()
+  const booked = useLocation().state as Pick<Reservation, 'date' | 'timeSlot' | 'guests'> | null
+  const resource = useResource(async () => booked ?? (await reservations.getById(id)), id)
   const item = resource.data
 
   if (resource.error) {
@@ -61,16 +63,24 @@ export function ConfirmedPage() {
         </li>
         <li>
           <strong>ניהול ההזמנה</strong>
-          <span className={pages.muted}>שינוי או ביטול מ״ההזמנות שלי״.</span>
+          <span className={pages.muted}>
+            {mode.dataMode === 'mock' ? 'שינוי או ביטול מ״ההזמנות שלי״.' : 'שינוי וביטול מקוונים עדיין לא זמינים. פנו למסעדה.'}
+          </span>
         </li>
         <li>
           <strong>אישור ותזכורת במייל</strong>
-          <span className={pages.muted}>שירות המיילים עדיין לא פעיל, לכן לא נשלחה הודעה.</span>
+          <span className={pages.muted}>
+            {mode.dataMode === 'mock'
+              ? 'שירות המיילים עדיין לא פעיל, לכן לא נשלחה הודעה.'
+              : 'אמורים להישלח לכתובת החשבון. השירות עדיין בהרצה, וייתכן שלא יגיעו.'}
+          </span>
         </li>
       </ol>
-      <ButtonLink to="/reservations" block>
-        להזמנות שלי
-      </ButtonLink>
+      {mode.dataMode === 'mock' ? (
+        <ButtonLink to="/reservations" block>
+          להזמנות שלי
+        </ButtonLink>
+      ) : null}
       <ButtonLink to="/" block variant="secondary">
         חזרה לדף הבית
       </ButtonLink>

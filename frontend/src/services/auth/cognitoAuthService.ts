@@ -14,6 +14,27 @@ type CognitoAuthConfig = {
   region: string
 }
 
+const COGNITO_MESSAGES: Record<string, string> = {
+  NotAuthorizedException: 'אימייל או סיסמה שגויים',
+  UserNotFoundException: 'אימייל או סיסמה שגויים',
+  UserNotConfirmedException: 'יש לאמת את כתובת האימייל לפני הכניסה',
+  UsernameExistsException: 'כתובת האימייל כבר רשומה',
+  InvalidPasswordException: 'הסיסמה לא עומדת בדרישות: 8 תווים לפחות, אות גדולה, אות קטנה וספרה',
+  CodeMismatchException: 'קוד האימות שגוי',
+  ExpiredCodeException: 'תוקף קוד האימות פג',
+  PasswordResetRequiredException: 'נדרש איפוס סיסמה. פנו למסעדה.',
+  LimitExceededException: 'יותר מדי ניסיונות. נסו שוב מאוחר יותר.',
+  TooManyRequestsException: 'יותר מדי ניסיונות. נסו שוב מאוחר יותר.',
+}
+
+function toApiError(error: unknown, status: number): ApiError {
+  if (error instanceof ApiError) {
+    return error
+  }
+  const name = error instanceof Error ? error.name : ''
+  return new ApiError(status, COGNITO_MESSAGES[name] ?? 'הפעולה נכשלה. נסו שוב.')
+}
+
 function readGroups(token: JWT): string[] {
   const claim = token.payload['cognito:groups']
   if (Array.isArray(claim)) {
@@ -62,8 +83,7 @@ export function createCognitoAuthService(config: CognitoAuthConfig): AuthService
           },
         })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Sign-up failed'
-        throw new ApiError(400, message)
+        throw toApiError(error, 400)
       }
     },
 
@@ -74,31 +94,37 @@ export function createCognitoAuthService(config: CognitoAuthConfig): AuthService
           confirmationCode: input.code,
         })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Confirmation failed'
-        throw new ApiError(400, message)
+        throw toApiError(error, 400)
       }
     },
 
     async signIn(input: SignInInput): Promise<AuthSession> {
       try {
-        const result = await auth.signIn({
-          username: input.email,
-          password: input.password,
+        const attempt = () => auth.signIn({ username: input.email, password: input.password })
+        const result = await attempt().catch(async (error: unknown) => {
+          // A session left in this tab blocks a new sign-in; drop it and retry once.
+          if (!(error instanceof Error && error.name === 'UserAlreadyAuthenticatedException')) {
+            throw error
+          }
+          await auth.signOut()
+          return attempt()
         })
         if (!result.isSignedIn) {
-          throw new ApiError(401, `Additional sign-in step required: ${result.nextStep.signInStep}`)
+          // An unverified account is reported as a next step, not as an error.
+          throw new ApiError(
+            401,
+            result.nextStep.signInStep === 'CONFIRM_SIGN_UP'
+              ? COGNITO_MESSAGES.UserNotConfirmedException
+              : 'החשבון דורש שלב התחברות נוסף שעדיין לא נתמך כאן',
+          )
         }
         const session = await readSession(input.email)
         if (!session) {
-          throw new ApiError(401, 'Cognito did not return an ID token')
+          throw new ApiError(401, 'ההתחברות נכשלה. נסו שוב.')
         }
         return session
       } catch (error) {
-        if (error instanceof ApiError) {
-          throw error
-        }
-        const message = error instanceof Error ? error.message : 'Sign-in failed'
-        throw new ApiError(401, message)
+        throw toApiError(error, 401)
       }
     },
 

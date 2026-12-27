@@ -110,7 +110,7 @@ export function createMockAdminService(store: MockStore, auth: AuthService): Adm
         reservations,
         occupancy: dates.map((date) => {
           const bookedTables = reservations.filter(
-            (reservation) => reservation.date === date && reservation.status !== 'CANCELLED',
+            (reservation) => reservation.date === date && reservation.status !== 'CANCELLED' && reservation.status !== 'NO_SHOW',
           ).length
           return {
             date,
@@ -125,6 +125,11 @@ export function createMockAdminService(store: MockStore, auth: AuthService): Adm
     async patchReservation(id: string, action: ManagerReservationAction) {
       await requireManager()
       return store.patchReservationAsManager(id, action)
+    },
+
+    async markNoShow(id: string) {
+      await requireManager()
+      return store.markNoShow(id, new Date())
     },
 
     async listTables() {

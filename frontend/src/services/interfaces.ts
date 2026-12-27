@@ -38,6 +38,8 @@ export interface ReservationService {
 export interface AdminService {
   listReservations(query: AdminReservationsQuery): Promise<AdminReservationsResult>
   patchReservation(id: string, action: ManagerReservationAction): Promise<Reservation>
+  /** F-11: free the table of a guest who did not arrive (allowed 15 minutes after the start). */
+  markNoShow(id: string): Promise<Reservation>
   listTables(): Promise<RestaurantTable[]>
   createTable(input: CreateTableInput): Promise<RestaurantTable>
   updateTable(tableId: string, input: UpdateTableInput): Promise<RestaurantTable>

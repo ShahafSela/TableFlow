@@ -621,3 +621,9 @@
     transition: none;
   }
 }
+
+.itemActions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}

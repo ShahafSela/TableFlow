@@ -1,5 +1,5 @@
 // Implements: F-08, F-09, F-10 (today's overview, weekly occupancy, capacity summary, check-in)
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useServices } from '../../app/useServices'
 import {
@@ -13,10 +13,12 @@ import {
   weekdayShort,
 } from '../../lib/dates'
 import { errorMessage } from '../../lib/errors'
+import { canReleaseTable, isLive } from '../../lib/noShow'
 import { generateTimeSlots } from '../../lib/slots'
 import { useResource } from '../../lib/useResource'
 import type { Reservation, ReservationStatus, Restaurant, RestaurantTable } from '../../services/types'
 import styles from './AdminDashboardPage.module.css'
+import { ReleaseTableDialog } from './ReleaseTableDialog'
 
 type DashboardData = {
   profile: Restaurant
@@ -28,6 +30,7 @@ const STATUS_LABEL: Record<ReservationStatus, string> = {
   CONFIRMED: 'מאושר',
   CHECKED_IN: 'הגיע',
   CANCELLED: 'בוטל',
+  NO_SHOW: 'לא הגיע',
 }
 
 function percent(part: number, whole: number): number {
@@ -42,7 +45,12 @@ export function AdminDashboardPage() {
   const { admin, restaurant } = useServices()
   const today = todayIso()
   const weekStart = startOfWeek(today)
-  const [now] = useState(() => new Date())
+  const [now, setNow] = useState(() => new Date())
+  const [releasing, setReleasing] = useState<Reservation | null>(null)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
   const [overrides, setOverrides] = useState<Record<string, ReservationStatus>>({})
   const [pending, setPending] = useState<Record<string, boolean>>({})
   const [actionError, setActionError] = useState<string | null>(null)
@@ -130,15 +138,16 @@ export function AdminDashboardPage() {
   const todays = reservations
     .filter((item) => item.date === today)
     .sort((a, b) => a.timeSlot.localeCompare(b.timeSlot) || Number(a.tableId) - Number(b.tableId))
-  const live = todays.filter((item) => item.status !== 'CANCELLED')
-  const cancelled = todays.length - live.length
+  const live = todays.filter(isLive)
+  const cancelled = todays.filter((item) => item.status === 'CANCELLED').length
+  const noShows = todays.filter((item) => item.status === 'NO_SHOW').length
   const arrived = live.filter((item) => item.status === 'CHECKED_IN')
   const expectedGuests = live.reduce((sum, item) => sum + item.guests, 0)
   const arrivedGuests = arrived.reduce((sum, item) => sum + item.guests, 0)
 
   const week = Array.from({ length: 7 }, (_, index) => {
     const date = addDays(weekStart, index)
-    const booked = reservations.filter((item) => item.date === date && item.status !== 'CANCELLED').length
+    const booked = reservations.filter((item) => item.date === date && isLive(item)).length
     return { date, booked, value: percent(booked, capacity) }
   })
   const weekBooked = week.reduce((sum, day) => sum + day.booked, 0)
@@ -169,6 +178,7 @@ export function AdminDashboardPage() {
           <p className={styles.kpiNote}>
             {guestsLabel(expectedGuests)}
             {cancelled === 1 ? ' · ביטול אחד' : cancelled > 1 ? ` · ${cancelled} ביטולים` : ''}
+            {noShows > 0 ? ` · ${noShows} לא הגיעו` : ''}
           </p>
         </div>
         <div className={styles.kpi}>
@@ -333,14 +343,21 @@ export function AdminDashboardPage() {
                             הגיע
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            className={styles.checkIn}
-                            disabled={pending[item.reservationId]}
-                            onClick={() => void checkIn(item)}
-                          >
-                            סימון הגעה
-                          </button>
+                          <div className={styles.itemActions}>
+                            {canReleaseTable(item, now) ? (
+                              <button type="button" className={styles.checkIn} onClick={() => setReleasing(item)}>
+                                שחרור שולחן
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className={styles.checkIn}
+                              disabled={pending[item.reservationId]}
+                              onClick={() => void checkIn(item)}
+                            >
+                              סימון הגעה
+                            </button>
+                          </div>
                         )}
                       </li>
                     ))}
@@ -419,6 +436,16 @@ export function AdminDashboardPage() {
           </section>
         </div>
       </div>
+      {releasing ? (
+        <ReleaseTableDialog
+          item={releasing}
+          onClose={() => setReleasing(null)}
+          onDone={() => {
+            setReleasing(null)
+            dashboard.reload()
+          }}
+        />
+      ) : null}
     </main>
   )
 }

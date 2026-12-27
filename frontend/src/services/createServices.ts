@@ -52,12 +52,12 @@ export function createServices(config: RuntimeConfig): AppServices {
   }
 
   const client = createApiClient(config.apiUrl, () => auth.getIdToken())
-  const liveCreate = createHttpReservationCreate(client)
+  const liveCreate = createHttpReservationCreate(client, config.restaurantId)
 
   return {
     mode: { dataMode: 'live', authMode: 'cognito' },
-    restaurant: createHttpRestaurantService(client),
-    availability: createHttpAvailabilityService(client),
+    restaurant: createHttpRestaurantService(client, config.restaurantId),
+    availability: createHttpAvailabilityService(client, config.restaurantId),
     reservations: {
       ...mockReservations,
       create: liveCreate.create,

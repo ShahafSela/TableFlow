@@ -1,6 +1,7 @@
 // Implements: F-02 (availability of every bookable slot on one day)
 import { useServices } from '../../app/useServices'
 import { useResource } from '../../lib/useResource'
+import { slotStarted } from './slotRules'
 
 export function useDayAvailability(date: string, guests: number, slots: string[], excludeReservationId?: string) {
   const { availability } = useServices()
@@ -8,6 +9,8 @@ export function useDayAvailability(date: string, guests: number, slots: string[]
     async () => {
       const entries = await Promise.all(
         slots.map(async (slot) => {
+          // The API rejects times that already passed, and one rejection would fail the whole day.
+          if (slotStarted(date, slot, new Date())) return [slot, false] as const
           const result = await availability.getAvailability({ date, time: slot, guests, excludeReservationId })
           return [slot, result.availableTables.length > 0] as const
         }),

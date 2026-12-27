@@ -9,18 +9,19 @@ import type {
   Restaurant,
 } from './types'
 
-export function createHttpRestaurantService(client: ApiClient): RestaurantService {
+export function createHttpRestaurantService(client: ApiClient, restaurantId: string): RestaurantService {
   return {
     getRestaurant(): Promise<Restaurant> {
-      return client.request<Restaurant>('/restaurant')
+      return client.request<Restaurant>(`/restaurant?${new URLSearchParams({ restaurantId })}`)
     },
   }
 }
 
-export function createHttpAvailabilityService(client: ApiClient): AvailabilityService {
+export function createHttpAvailabilityService(client: ApiClient, restaurantId: string): AvailabilityService {
   return {
     getAvailability(query: AvailabilityQuery): Promise<AvailabilityResult> {
       const params = new URLSearchParams({
+        restaurantId,
         date: query.date,
         time: query.time,
         guests: String(query.guests),
@@ -32,6 +33,7 @@ export function createHttpAvailabilityService(client: ApiClient): AvailabilitySe
 
 export function createHttpReservationCreate(
   client: ApiClient,
+  restaurantId: string,
 ): Pick<ReservationService, 'create'> {
   return {
     create(input: CreateReservationInput): Promise<CreateReservationResult> {
@@ -39,7 +41,7 @@ export function createHttpReservationCreate(
         '/reservations',
         {
           method: 'POST',
-          body: JSON.stringify(input),
+          body: JSON.stringify({ ...input, restaurantId }),
         },
         true,
       )

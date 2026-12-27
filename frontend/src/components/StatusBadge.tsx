@@ -7,6 +7,7 @@ const TONE: Record<ReservationStatus, string> = {
   CONFIRMED: styles.confirmed,
   CHECKED_IN: styles.checked,
   CANCELLED: styles.cancelled,
+  NO_SHOW: styles.cancelled,
 }
 
 export function StatusBadge({ status }: { status: ReservationStatus }) {

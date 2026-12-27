@@ -30,6 +30,7 @@ function SettingsForm({ initial }: { initial: Restaurant }) {
   const [openHour, setOpenHour] = useState(initial.openHour)
   const [closeHour, setCloseHour] = useState(initial.closeHour)
   const [duration, setDuration] = useState(String(initial.slotDurationMinutes))
+  const [reminder, setReminder] = useState(String(initial.reminderHoursBefore ?? 3))
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [pending, setPending] = useState(false)
@@ -45,10 +46,15 @@ function SettingsForm({ initial }: { initial: Restaurant }) {
       setError('יש למלא שם, ושעות שמאפשרות לפחות משמרת אחת של 15 דקות ומעלה')
       return
     }
+    const reminderHours = Number(reminder)
+    if (!Number.isInteger(reminderHours) || reminderHours < 1 || reminderHours > 72) {
+      setError('התזכורת נשלחת בין שעה ל־72 שעות לפני ההזמנה')
+      return
+    }
     setError(null)
     setPending(true)
     try {
-      await admin.updateRestaurant({ name: name.trim(), openHour, closeHour, slotDurationMinutes: minutes })
+      await admin.updateRestaurant({ name: name.trim(), openHour, closeHour, slotDurationMinutes: minutes, reminderHoursBefore: reminderHours })
       setSaved(true)
     } catch (caught) {
       setError(errorMessage(caught))
@@ -77,6 +83,12 @@ function SettingsForm({ initial }: { initial: Restaurant }) {
         hint="שינוי המשך משנה את שעות ההזמנה. הזמנות קיימות לא זזות."
         value={duration}
         onChange={(e) => edit(setDuration)(e.target.value)}
+      />
+      <TextField
+        label="תזכורת במייל, שעות לפני"
+        inputMode="numeric"
+        value={reminder}
+        onChange={(e) => edit(setReminder)(e.target.value)}
       />
       <h2 className={pages.section}>שעות שיוצעו ללקוחות</h2>
       <div className={pages.chips}>

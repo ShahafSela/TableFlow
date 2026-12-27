@@ -8,6 +8,8 @@ export function statusLabel(status: ReservationStatus): string {
       return 'הגיע'
     case 'CANCELLED':
       return 'בוטל'
+    case 'NO_SHOW':
+      return 'לא הגיע'
     default: {
       const exhaustive: never = status
       return exhaustive

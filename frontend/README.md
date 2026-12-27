@@ -30,6 +30,8 @@ VITE_USER_POOL_ID=<your-user-pool-id>
 VITE_USER_POOL_CLIENT_ID=<your-app-client-id>
 ```
 
+Vitest also loads `.env.local`, so tests must pass their config explicitly (`resolveRuntimeConfig({})`).
+
 Live mode always uses Cognito via `amazon-cognito-identity-js`. Mock authentication cannot be combined with live authenticated endpoints.
 
 Unimplemented customer and manager routes stay on the shared mock store. Those JSON shapes are provisional until agreed with the backend team.

@@ -13,6 +13,9 @@ import type {
 import { buildDemoReservations } from './demo'
 import { seedRestaurant, seedTables } from './seed'
 
+import { parseIsoDate, slotMinutes } from '../lib/dates'
+import { NO_SHOW_GRACE_MINUTES } from '../lib/noShow'
+
 type LockKey = string
 
 function lockKey(date: string, timeSlot: string, tableId: string): LockKey {
@@ -71,7 +74,7 @@ export function createMockStore(persist = false) {
       // Browser mock mode starts with a realistic week of bookings; tests start empty.
       buildDemoReservations(restaurant, tables).forEach((reservation) => {
         reservations.set(reservation.reservationId, reservation)
-        if (reservation.status !== 'CANCELLED') {
+        if (reservation.status !== 'CANCELLED' && reservation.status !== 'NO_SHOW') {
           locks.set(
             lockKey(reservation.date, reservation.timeSlot, reservation.tableId),
             reservation.reservationId,
@@ -125,6 +128,7 @@ export function createMockStore(persist = false) {
         openHour: input.openHour,
         closeHour: input.closeHour,
         slotDurationMinutes: input.slotDurationMinutes,
+        reminderHoursBefore: input.reminderHoursBefore ?? restaurant.reminderHoursBefore,
       }
       save()
       return cloneRestaurant(restaurant)
@@ -289,6 +293,25 @@ export function createMockStore(persist = false) {
       current.status = 'CANCELLED'
       locks.delete(lockKey(current.date, current.timeSlot, current.tableId))
       save()
+    },
+
+    markNoShow(reservationId: string, now: Date): Reservation {
+      const current = reservations.get(reservationId)
+      if (!current) {
+        throw new ApiError(404, 'Reservation not found')
+      }
+      if (current.status !== 'CONFIRMED') {
+        throw new ApiError(409, `Cannot mark as no-show from status ${current.status}`)
+      }
+      const start = parseIsoDate(current.date)
+      start.setMinutes(slotMinutes(current.timeSlot) + NO_SHOW_GRACE_MINUTES)
+      if (now.getTime() < start.getTime()) {
+        throw new ApiError(400, 'Cannot mark as no-show before 15 minutes have passed')
+      }
+      current.status = 'NO_SHOW'
+      locks.delete(lockKey(current.date, current.timeSlot, current.tableId))
+      save()
+      return cloneReservation(current)
     },
 
     patchReservationAsManager(

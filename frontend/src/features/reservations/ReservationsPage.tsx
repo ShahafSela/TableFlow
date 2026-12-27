@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useServices } from '../../app/useServices'
 import { Button, ButtonLink } from '../../components/Button'
-import { EmptyState, Loading, RetryBanner } from '../../components/Feedback'
+import { Banner, EmptyState, Loading, RetryBanner } from '../../components/Feedback'
 import { StatusBadge } from '../../components/StatusBadge'
 import { formatLongDate, partyLabel, todayIso } from '../../lib/dates'
 import { useResource } from '../../lib/useResource'
@@ -15,12 +15,12 @@ import { isOpen } from './isOpen'
 const when = (item: Reservation) => `${item.date}${item.timeSlot}`
 
 export function ReservationsPage() {
-  const { reservations } = useServices()
+  const { reservations, mode } = useServices()
   const resource = useResource(() => reservations.listMine(), 'mine')
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
   const items = resource.data
   const today = todayIso()
-  const isUpcoming = (item: Reservation) => item.date >= today && item.status !== 'CANCELLED'
+  const isUpcoming = (item: Reservation) => item.date >= today && item.status !== 'CANCELLED' && item.status !== 'NO_SHOW'
   const upcoming = (items ?? []).filter(isUpcoming).sort((a, b) => when(a).localeCompare(when(b)))
   const past = (items ?? []).filter((item) => !isUpcoming(item)).sort((a, b) => when(b).localeCompare(when(a)))
 
@@ -33,6 +33,9 @@ export function ReservationsPage() {
   return (
     <main className={pages.narrow}>
       <h1 className={pages.title}>ההזמנות שלי</h1>
+      {mode.dataMode === 'live' ? (
+        <Banner tone="info">הזמנות אמיתיות עדיין לא מוצגות כאן. הנתונים במסך הזה להדגמה בלבד.</Banner>
+      ) : null}
       {resource.error ? <RetryBanner message={resource.error} onRetry={resource.reload} /> : null}
       {!items && !resource.error ? <Loading /> : null}
       {items ? (
@@ -73,7 +76,7 @@ export function ReservationsPage() {
                       <strong>{formatLongDate(item.date)}</strong>
                       <p className={pages.muted}>{details(item)}</p>
                     </Link>
-                    {item.status === 'CANCELLED' ? (
+                    {item.status === 'CANCELLED' || item.status === 'NO_SHOW' ? (
                       <StatusBadge status={item.status} />
                     ) : (
                       <ButtonLink to={`/?guests=${item.guests}`} variant="secondary" small>

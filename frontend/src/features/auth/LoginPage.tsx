@@ -42,7 +42,7 @@ export function LoginPage() {
       const refused = caught instanceof ApiError && caught.status === 401
       setRejected(refused)
       if (!refused) setError(errorMessage(caught))
-      else setError(mode.authMode === 'mock' ? caught.message : 'ההתחברות נכשלה. בדקו את האימייל והסיסמה.')
+      else setError(caught.message)
     } finally {
       setPending(false)
     }

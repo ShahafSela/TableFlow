@@ -4,13 +4,14 @@
  * handlers are provisional until agreed with the backend team.
  */
 
-export type ReservationStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED'
+export type ReservationStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED' | 'NO_SHOW'
 
 export type Restaurant = {
   name: string
   openHour: string
   closeHour: string
   slotDurationMinutes: number
+  reminderHoursBefore?: number
 }
 
 export type AvailableTable = {
@@ -36,6 +37,8 @@ export type AvailabilityResult = {
   time: string
   guests: number
   availableTables: AvailableTable[]
+  /** Live API only: nearby free times, sent when the requested time is full. */
+  alternatives?: Array<{ timeSlot: string; availableTables: AvailableTable[] }>
 }
 
 export type CreateReservationInput = {
@@ -107,6 +110,7 @@ export type UpdateRestaurantInput = {
   openHour: string
   closeHour: string
   slotDurationMinutes: number
+  reminderHoursBefore?: number
 }
 
 /** Provisional F-08 occupancy row. */

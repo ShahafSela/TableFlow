@@ -8,6 +8,7 @@ export type RuntimeEnv = {
   VITE_USER_POOL_ID?: string
   VITE_USER_POOL_CLIENT_ID?: string
   VITE_AUTH_MODE?: string
+  VITE_RESTAURANT_ID?: string
 }
 
 export type RuntimeConfig = {
@@ -15,6 +16,7 @@ export type RuntimeConfig = {
   authMode: AuthMode
   apiUrl: string | null
   region: string
+  restaurantId: string
   userPoolId: string | null
   userPoolClientId: string | null
 }
@@ -30,6 +32,7 @@ function mocksEnabled(env: RuntimeEnv): boolean {
 
 export function resolveRuntimeConfig(env: RuntimeEnv = import.meta.env): RuntimeConfig {
   const region = readEnv(env, 'VITE_AWS_REGION') || 'eu-north-1'
+  const restaurantId = (readEnv(env, 'VITE_RESTAURANT_ID') || 'MAIN').toUpperCase()
   const apiUrl = readEnv(env, 'VITE_API_URL') || null
   const userPoolId = readEnv(env, 'VITE_USER_POOL_ID') || null
   const userPoolClientId = readEnv(env, 'VITE_USER_POOL_CLIENT_ID') || null
@@ -40,6 +43,7 @@ export function resolveRuntimeConfig(env: RuntimeEnv = import.meta.env): Runtime
       authMode: 'mock',
       apiUrl,
       region,
+      restaurantId,
       userPoolId,
       userPoolClientId,
     }
@@ -64,6 +68,7 @@ export function resolveRuntimeConfig(env: RuntimeEnv = import.meta.env): Runtime
     authMode: 'cognito',
     apiUrl,
     region,
+    restaurantId,
     userPoolId,
     userPoolClientId,
   }

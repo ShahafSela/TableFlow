@@ -1,5 +1,13 @@
 import { ApiError } from '../services/errors'
 
+/** The API explains rejected requests in English. */
+function badRequestMessage(message: string): string {
+  if (message.includes('in the past')) return 'המועד כבר עבר. בחרו שעה אחרת.'
+  if (message.includes('opening hours')) return 'השעה מחוץ לשעות הפעילות. בחרו שעה אחרת.'
+  if (message.includes('verified email')) return 'יש לאמת את כתובת האימייל של החשבון.'
+  return 'הבקשה נדחתה. בדקו את הפרטים ונסו שוב.'
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 409) {
@@ -13,6 +21,9 @@ export function errorMessage(error: unknown): string {
     }
     if (error.status === 404) {
       return 'הפריט המבוקש לא נמצא.'
+    }
+    if (error.status === 400 && !/[\u0590-\u05FF]/.test(error.message)) {
+      return badRequestMessage(error.message)
     }
     return error.message
   }

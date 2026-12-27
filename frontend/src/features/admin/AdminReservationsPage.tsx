@@ -1,5 +1,5 @@
 // Implements: F-08, F-10 (reservations by date range with check-in, edit and cancel)
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useServices } from '../../app/useServices'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
@@ -13,9 +13,11 @@ import { useResource } from '../../lib/useResource'
 import { isValidDate } from '../../lib/validation'
 import type { ManagerReservationAction, Reservation, ReservationStatus } from '../../services/types'
 import pages from '../../styles/pages.module.css'
+import { canReleaseTable, isLive } from '../../lib/noShow'
 import { EditReservationDialog } from './EditReservationDialog'
+import { ReleaseTableDialog } from './ReleaseTableDialog'
 
-const FILTERS: Array<'all' | ReservationStatus> = ['all', 'CONFIRMED', 'CHECKED_IN', 'CANCELLED']
+const FILTERS: Array<'all' | ReservationStatus> = ['all', 'CONFIRMED', 'CHECKED_IN', 'NO_SHOW', 'CANCELLED']
 
 export function AdminReservationsPage() {
   const { admin, restaurant } = useServices()
@@ -30,7 +32,13 @@ export function AdminReservationsPage() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('all')
   const [editing, setEditing] = useState<Reservation | null>(null)
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
+  const [releasing, setReleasing] = useState<Reservation | null>(null)
+  const [now, setNow] = useState(() => new Date())
   const [actionError, setActionError] = useState<string | null>(null)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
   const validRange = isValidDate(range.from) && isValidDate(range.to) && range.from <= range.to
 
   const resource = useResource(
@@ -67,7 +75,7 @@ export function AdminReservationsPage() {
       <div className={pages.head}>
         <h1 className={pages.title}>הזמנות</h1>
         <p className={pages.muted}>
-          {rows.length} הזמנות · {rows.filter((item) => item.status !== 'CANCELLED').reduce((sum, item) => sum + item.guests, 0)} סועדים
+          {rows.length} הזמנות · {rows.filter(isLive).reduce((sum, item) => sum + item.guests, 0)} סועדים
         </p>
       </div>
 
@@ -124,7 +132,7 @@ export function AdminReservationsPage() {
                       <td colSpan={6}>{formatLongDate(item.date)}</td>
                     </tr>
                   ) : null}
-                  <tr className={item.status === 'CANCELLED' ? pages.dim : undefined}>
+                  <tr className={isLive(item) ? undefined : pages.dim}>
                     <td>
                       <bdi className={pages.num}>{item.timeSlot}</bdi>
                     </td>
@@ -140,11 +148,16 @@ export function AdminReservationsPage() {
                       <StatusBadge status={item.status} />
                     </td>
                     <td>
-                      {item.status !== 'CANCELLED' ? (
+                      {isLive(item) ? (
                         <div className={pages.actions}>
                           {item.status === 'CONFIRMED' && item.date === today ? (
                             <Button variant="secondary" small onClick={() => void patch(item, { action: 'CHECK_IN' })}>
                               סימון הגעה
+                            </Button>
+                          ) : null}
+                          {canReleaseTable(item, now) ? (
+                            <Button variant="secondary" small onClick={() => setReleasing(item)}>
+                              שחרור שולחן
                             </Button>
                           ) : null}
                           <Button variant="ghost" small onClick={() => setEditing(item)}>
@@ -174,6 +187,16 @@ export function AdminReservationsPage() {
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null)
+            resource.reload()
+          }}
+        />
+      ) : null}
+      {releasing ? (
+        <ReleaseTableDialog
+          item={releasing}
+          onClose={() => setReleasing(null)}
+          onDone={() => {
+            setReleasing(null)
             resource.reload()
           }}
         />
