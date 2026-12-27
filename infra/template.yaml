@@ -31,6 +31,9 @@ Parameters:
   ReminderLambdaCodeKey:
     Type: String
     Description: S3 key of the zipped reminder_handler.py and email_utils.py
+  PostConfirmationLambdaCodeKey:
+    Type: String
+    Description: S3 key of the zipped post_confirmation_handler.py
 
 Resources:
   # ==========================================
@@ -84,6 +87,7 @@ Resources:
   # ==========================================
   TableFlowUserPool:
     Type: AWS::Cognito::UserPool
+    DependsOn: PostConfirmationCognitoPermission
     Properties:
       UserPoolName: !Sub 'TableFlowUsers-${EnvironmentName}'
       UsernameAttributes:
@@ -97,6 +101,8 @@ Resources:
           RequireLowercase: true
           RequireNumbers: true
           RequireSymbols: false
+      LambdaConfig:
+        PostConfirmation: !GetAtt PostConfirmationFunction.Arn
 
   TableFlowUserPoolClient:
     Type: AWS::Cognito::UserPoolClient
@@ -122,6 +128,52 @@ Resources:
       GroupName: Managers
       UserPoolId: !Ref TableFlowUserPool
       Description: Restaurant managers and administrators
+
+  # ==========================================
+  # 2b. Post-Confirmation Lambda (F-07)
+  # ==========================================
+  PostConfirmationRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'TableFlowPostConfirmationRole-${EnvironmentName}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: AddUserToCustomers
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: cognito-idp:AdminAddUserToGroup
+                Resource: !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*'
+
+  PostConfirmationFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'TableFlow-PostConfirmation-${EnvironmentName}'
+      Runtime: python3.12
+      Handler: post_confirmation_handler.lambda_handler
+      Role: !GetAtt PostConfirmationRole.Arn
+      Timeout: 10
+      MemorySize: 128
+      Code:
+        S3Bucket: !Ref LambdaArtifactsBucket
+        S3Key: !Ref PostConfirmationLambdaCodeKey
+
+  PostConfirmationCognitoPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt PostConfirmationFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*'
 
   # ==========================================
   # 3. Lambda Artifacts Storage

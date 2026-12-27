@@ -17,15 +17,16 @@ if (Test-Path $envFile) {
 if (-not $env:SMTP_EMAIL)        { Write-Error "SMTP_EMAIL is not set.";        exit 1 }
 if (-not $env:SMTP_APP_PASSWORD) { Write-Error "SMTP_APP_PASSWORD is not set."; exit 1 }
 
-$TS               = Get-Date -Format 'yyyyMMddHHmmss'
-$BOOKING_ZIP      = "booking-lambda-$TS.zip"
-$ADMIN_ZIP        = "admin-lambda-$TS.zip"
-$NOTIFICATION_ZIP = "notification-lambda-$TS.zip"
-$REMINDER_ZIP     = "reminder-lambda-$TS.zip"
+$TS                   = Get-Date -Format 'yyyyMMddHHmmss'
+$BOOKING_ZIP          = "booking-lambda-$TS.zip"
+$ADMIN_ZIP            = "admin-lambda-$TS.zip"
+$NOTIFICATION_ZIP     = "notification-lambda-$TS.zip"
+$REMINDER_ZIP         = "reminder-lambda-$TS.zip"
+$POST_CONFIRM_ZIP     = "post-confirmation-lambda-$TS.zip"
 
 # ── Package Lambdas (delete first to avoid Compress-Archive caching) ─────────
 Write-Host "Packaging Lambdas..."
-Remove-Item $BOOKING_ZIP, $ADMIN_ZIP, $NOTIFICATION_ZIP, $REMINDER_ZIP -ErrorAction SilentlyContinue
+Remove-Item $BOOKING_ZIP, $ADMIN_ZIP, $NOTIFICATION_ZIP, $REMINDER_ZIP, $POST_CONFIRM_ZIP -ErrorAction SilentlyContinue
 
 python -c "
 import zipfile, sys
@@ -63,6 +64,15 @@ with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
         import os; z.write(f, os.path.basename(f))
 print('Created', dst)
 " $REMINDER_ZIP     backend/reminder_handler.py     backend/email_utils.py
+python -c "
+import zipfile, sys
+files = sys.argv[1:]
+dst   = files.pop(0)
+with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
+    for f in files:
+        import os; z.write(f, os.path.basename(f))
+print('Created', dst)
+" $POST_CONFIRM_ZIP backend/post_confirmation_handler.py
 
 # ── Upload to S3 ─────────────────────────────────────────────────────────────
 Write-Host "Uploading to S3..."
@@ -77,7 +87,8 @@ aws s3 cp $BOOKING_ZIP      "s3://$BUCKET/$BOOKING_ZIP"
 aws s3 cp $ADMIN_ZIP        "s3://$BUCKET/$ADMIN_ZIP"
 aws s3 cp $NOTIFICATION_ZIP "s3://$BUCKET/$NOTIFICATION_ZIP"
 aws s3 cp $REMINDER_ZIP     "s3://$BUCKET/$REMINDER_ZIP"
-Remove-Item $BOOKING_ZIP, $ADMIN_ZIP, $NOTIFICATION_ZIP, $REMINDER_ZIP
+aws s3 cp $POST_CONFIRM_ZIP "s3://$BUCKET/$POST_CONFIRM_ZIP"
+Remove-Item $BOOKING_ZIP, $ADMIN_ZIP, $NOTIFICATION_ZIP, $REMINDER_ZIP, $POST_CONFIRM_ZIP
 
 # ── Deploy CloudFormation stack ───────────────────────────────────────────────
 Write-Host "Deploying CloudFormation stack..."
@@ -90,6 +101,7 @@ aws cloudformation deploy `
         AdminLambdaCodeKey=$ADMIN_ZIP `
         NotificationLambdaCodeKey=$NOTIFICATION_ZIP `
         ReminderLambdaCodeKey=$REMINDER_ZIP `
+        PostConfirmationLambdaCodeKey=$POST_CONFIRM_ZIP `
         SmtpEmail=$env:SMTP_EMAIL `
         SmtpAppPassword=$env:SMTP_APP_PASSWORD
 
