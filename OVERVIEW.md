@@ -119,14 +119,14 @@ token = result["AuthenticationResult"]["IdToken"]
 | F-03 | POST /reservations — atomic booking (TransactWriteItems) | ✅ Done & tested | `booking_handler.py` |
 | F-04 | Email confirmation via DynamoDB Streams + Gmail SMTP | ✅ Done & live-tested | `notification_handler.py` |
 | F-05 | Pre-arrival reminder via EventBridge Scheduler + Gmail SMTP | ✅ Done & live-tested | `reminder_handler.py` |
-| F-06 | Customer self-service: view / modify / cancel own reservations | ❌ Not implemented | `booking_handler.py` |
+| F-06 | Customer self-service: view / modify / cancel own reservations | ✅ Code done, tested locally, not yet deployed | `booking_handler.py` |
 | F-07 | Cognito RBAC (Customers + Managers groups) | ✅ Done & tested | Cognito + API GW |
 | F-08 | Manager dashboard — GET /admin/reservations via DateIndex | ❌ Not implemented | `admin_handler.py` |
 | F-09 | Table & restaurant config management (admin) | ✅ Done | `admin_handler.py` |
 | F-10 | Manager check-in / update / cancel — PATCH /admin/reservations/{id} | ❌ Not implemented | `admin_handler.py` |
 | F-11 | No-show release (15-min grace period, atomic lock release) | ✅ Done | `admin_handler.py` |
 
-**Next priority:** F-06 (customers can't see or cancel their own bookings yet), then F-08 (manager dashboard), then F-10.
+**Next priority:** deploy and live-test F-06, then F-08 (manager dashboard), then F-10.
 
 ---
 

@@ -60,6 +60,10 @@ def validate_booking_time(date_str: str, time_str: str, open_hour: str, close_ho
     except ValueError:
         return "Invalid date or time format. Expected YYYY-MM-DD and HH:MM"
 
+    # Lock keys are built from these strings, so "9:00" and "09:00" must not both be accepted
+    if booking_dt.strftime("%Y-%m-%d %H:%M") != f"{date_str} {time_str}":
+        return "Invalid date or time format. Expected YYYY-MM-DD and HH:MM"
+
     if booking_dt.minute % 15 != 0:
         return "Time slot must be in 15-minute increments (e.g. 20:00, 20:15, 20:30)"
 
@@ -129,6 +133,7 @@ def find_alternative_slots(
     duration_minutes: int = 90,
     window_minutes: int = 120,
     max_results: int = 4,
+    own_locks: frozenset = frozenset(),
 ) -> list[dict]:
     req_dt = datetime.strptime(f"{date_str} {requested_time}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
     slot_locks_cache: dict[str, set[str]] = {}
@@ -138,7 +143,9 @@ def find_alternative_slots(
             locks_res = table.query(
                 KeyConditionExpression=Key("PK").eq(f"LOCK#{restaurant_id}#{date_str}#{slot}")
             )
-            slot_locks_cache[slot] = {item["SK"] for item in locks_res.get("Items", [])}
+            slot_locks_cache[slot] = {
+                item["SK"] for item in locks_res.get("Items", []) if (slot, item["SK"]) not in own_locks
+            }
         return slot_locks_cache[slot]
 
     candidates = []
@@ -190,6 +197,22 @@ def find_alternative_slots(
         for c in candidates[:max_results]
     ]
 
+# Implements: F-06 (slots held by a reservation that is being edited)
+def reservation_locks(reservation_id: str | None, restaurant_id: str, date_str: str) -> frozenset:
+    if not reservation_id:
+        return frozenset()
+    item = get_reservation_item(reservation_id)
+    if (
+        not item
+        or item.get("status") != "CONFIRMED"
+        or item.get("restaurantId") != restaurant_id
+        or item.get("date") != date_str
+    ):
+        return frozenset()
+    return frozenset((slot, f"TABLE#{item['tableId']}") for slot in item.get("lockedSlots", []))
+
+
+# Implements: F-02, F-06
 def get_availability(query_params: dict):
     restaurant_id = normalize_restaurant_id((query_params or {}).get("restaurantId"))
     date_str = (query_params or {}).get("date")
@@ -239,13 +262,17 @@ def get_availability(query_params: dict):
     # 3. Check locks across all 6 slots (scoped to this restaurantId!)
     requested_slots = get_interval_slots(time_str, duration_minutes=duration_minutes, step_minutes=15)
     locked_table_sks = set()
+    own_locks = reservation_locks(
+        (query_params or {}).get("excludeReservationId"), restaurant_id, date_str
+    )
 
     for slot in requested_slots:
         locks_res = table.query(
             KeyConditionExpression=Key("PK").eq(f"LOCK#{restaurant_id}#{date_str}#{slot}")
         )
         for item in locks_res.get("Items", []):
-            locked_table_sks.add(item["SK"])
+            if (slot, item["SK"]) not in own_locks:
+                locked_table_sks.add(item["SK"])
 
     # 4. Filter out locked tables
     available_tables = [
@@ -270,6 +297,7 @@ def get_availability(query_params: dict):
             open_hour=config.get("openHour", "12:00"),
             close_hour=config.get("closeHour", "23:00"),
             duration_minutes=duration_minutes,
+            own_locks=own_locks,
         )
 
     return _response(
@@ -370,6 +398,8 @@ def create_reservation(event):
                 "GSI1SK": {"S": f"SLOT#{time_slot}#RES#{reservation_id}"},
                 "GSI2PK": {"S": f"USER#{user_id}"},
                 "GSI2SK": {"S": f"DATE#{date_str}#RES#{reservation_id}"},
+                "userId": {"S": user_id},
+                "createdAt": {"S": datetime.now(timezone.utc).isoformat()},
                 "restaurantId": {"S": restaurant_id},
                 "customerName": {"S": body["customerName"]},
                 "customerEmail": {"S": customer_email},
@@ -415,7 +445,314 @@ def create_reservation(event):
         },
     )
 
-# Implements: F-01, F-02, F-03, F-05
+
+# Implements: F-05, F-06
+def delete_reminder(schedule_name: str | None):
+    """Never raises: the change is already committed."""
+    if not schedule_name:
+        return
+    try:
+        scheduler.delete_schedule(Name=schedule_name, GroupName=os.environ["SCHEDULE_GROUP"])
+    except ClientError as e:
+        # Missing is normal: already fired, or the booking was too close to get a reminder
+        if e.response["Error"]["Code"] != "ResourceNotFoundException":
+            print(f"Failed to delete reminder {schedule_name}: {e!r}")
+    except Exception as e:
+        print(f"Failed to delete reminder {schedule_name}: {e!r}")
+
+
+# Implements: F-06
+def get_reservation_item(reservation_id: str) -> dict | None:
+    return table.get_item(
+        Key={"PK": f"RES#{reservation_id}", "SK": "METADATA"},
+        ConsistentRead=True,
+    ).get("Item")
+
+
+# Implements: F-06, F-07
+def is_manager(claims: dict) -> bool:
+    # HTTP API passes the groups claim as a string such as "[Managers Customers]"
+    groups = claims.get("cognito:groups", "")
+    if isinstance(groups, str):
+        groups = re.split(r"[\s,]+", groups.strip("[]"))
+    return "Managers" in groups
+
+
+# Implements: F-06
+def load_own_reservation(event, reservation_id: str) -> dict | None:
+    """Returns the reservation if the caller owns it (or is a manager), else None."""
+    claims = event["requestContext"]["authorizer"]["jwt"]["claims"]
+    item = get_reservation_item(reservation_id)
+    if not item:
+        return None
+    # GSI2PK identifies the owner on every record, including those made before userId was stored
+    if item.get("GSI2PK") != f"USER#{claims['sub']}" and not is_manager(claims):
+        return None
+    return item
+
+
+# Implements: F-06
+def reservation_view(item: dict) -> dict:
+    fields = ("restaurantId", "customerName", "customerEmail", "phone", "date",
+              "timeSlot", "tableId", "guests", "status", "createdAt")
+    return {
+        "reservationId": item["PK"].removeprefix("RES#"),
+        "userId": item.get("GSI2PK", "").removeprefix("USER#"),
+        **{f: item[f] for f in fields if f in item},
+    }
+
+
+# Implements: F-06
+def change_blocker(item: dict) -> str | None:
+    """Why the reservation can no longer be modified or cancelled, or None."""
+    if item.get("status") != "CONFIRMED":
+        return f"Reservation cannot be changed from status {item.get('status')}"
+    start = datetime.strptime(f"{item['date']} {item['timeSlot']}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
+    if start <= datetime.now(ISRAEL_TZ):
+        return "Reservation time has already started"
+    return None
+
+
+# Implements: F-06
+def lock_key(restaurant_id: str, date_str: str, slot: str, table_id: str) -> tuple[str, str]:
+    return f"LOCK#{restaurant_id}#{date_str}#{slot}", f"TABLE#{table_id}"
+
+
+# Implements: F-06
+def unchanged_since_read(item: dict) -> dict:
+    """Condition that fails if the reservation was changed or cancelled after we read it."""
+    return {
+        "ConditionExpression": "#s = :confirmed AND #d = :old_date AND timeSlot = :old_time AND tableId = :old_table",
+        "ExpressionAttributeNames": {"#s": "status", "#d": "date"},
+        "ExpressionAttributeValues": {
+            ":confirmed": {"S": "CONFIRMED"},
+            ":old_date": {"S": item["date"]},
+            ":old_time": {"S": item["timeSlot"]},
+            ":old_table": {"S": item["tableId"]},
+        },
+    }
+
+
+# Implements: F-06
+def list_my_reservations(event):
+    user_id = event["requestContext"]["authorizer"]["jwt"]["claims"]["sub"]
+    query = {
+        "IndexName": "UserIndex",
+        "KeyConditionExpression": Key("GSI2PK").eq(f"USER#{user_id}"),
+    }
+    items = []
+    while True:
+        page = table.query(**query)
+        items.extend(page.get("Items", []))
+        if "LastEvaluatedKey" not in page:
+            break
+        query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+    return _response(200, {"reservations": [reservation_view(i) for i in items]})
+
+
+# Implements: F-06
+def get_reservation(event, reservation_id: str):
+    item = load_own_reservation(event, reservation_id)
+    if not item:
+        return _response(404, {"message": "Reservation not found"})
+    return _response(200, reservation_view(item))
+
+
+# Implements: F-05, F-06
+def update_reservation(event, reservation_id: str):
+    item = load_own_reservation(event, reservation_id)
+    if not item:
+        return _response(404, {"message": "Reservation not found"})
+
+    try:
+        body = json.loads(event.get("body") or "{}")
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return _response(400, {"message": "Request body must be a JSON object"})
+
+    editable = ("date", "timeSlot", "guests", "tableId", "customerName", "phone")
+    changes = {f: body[f] for f in editable if f in body}
+    if not changes:
+        return _response(400, {"message": f"Nothing to update. Editable fields: {', '.join(editable)}"})
+    if any(v is None or not str(v).strip() for v in changes.values()):
+        return _response(400, {"message": "Updated fields must not be empty"})
+
+    blocker = change_blocker(item)
+    if blocker:
+        return _response(409, {"message": blocker})
+
+    try:
+        guests = int(changes.get("guests", item["guests"]))
+        if guests <= 0:
+            raise ValueError()
+    except (ValueError, TypeError):
+        return _response(400, {"message": "guests must be a positive integer"})
+
+    restaurant_id = item["restaurantId"]
+    date_str = str(changes.get("date", item["date"]))
+    time_slot = str(changes.get("timeSlot", item["timeSlot"]))
+    table_id = str(changes.get("tableId", item["tableId"]))
+    customer_name = str(changes.get("customerName", item["customerName"]))
+    phone = str(changes.get("phone", item["phone"]))
+
+    moved = (date_str, time_slot, table_id) != (item["date"], item["timeSlot"], item["tableId"])
+    old_slots = item.get("lockedSlots", [])
+    new_slots = old_slots
+    config = {}
+
+    if moved:
+        config = table.get_item(
+            Key={"PK": f"RESTAURANT#{restaurant_id}", "SK": "CONFIG"}
+        ).get("Item")
+        if not config:
+            return _response(404, {"message": f"Restaurant '{restaurant_id}' not found"})
+        duration_minutes = int(config.get("slotDurationMinutes", 90))
+        error_msg = validate_booking_time(
+            date_str,
+            time_slot,
+            config.get("openHour", "12:00"),
+            config.get("closeHour", "23:00"),
+            duration_minutes,
+        )
+        if error_msg:
+            return _response(400, {"message": error_msg})
+        new_slots = get_interval_slots(time_slot, duration_minutes=duration_minutes, step_minutes=15)
+
+    if moved or guests != int(item["guests"]):
+        table_item = table.get_item(
+            Key={"PK": f"RESTAURANT#{restaurant_id}", "SK": f"TABLE#{table_id}"}
+        ).get("Item")
+        if not table_item:
+            return _response(404, {"message": f"Table '{table_id}' not found in restaurant '{restaurant_id}'"})
+        if moved and not table_item.get("isActive", True):
+            return _response(409, {"message": f"Table '{table_id}' is not available for booking"})
+        min_seats = int(table_item.get("minSeats", 0))
+        max_seats = int(table_item.get("maxSeats", 0))
+        if not (min_seats <= guests <= max_seats):
+            return _response(400, {"message": f"Table '{table_id}' seats {min_seats}–{max_seats}, but {guests} guests were requested"})
+
+    # A transaction may touch each item once, so locks kept by the new booking are left alone
+    old_keys = [lock_key(restaurant_id, item["date"], s, item["tableId"]) for s in old_slots]
+    new_keys = [lock_key(restaurant_id, date_str, s, table_id) for s in new_slots]
+    added = [k for k in new_keys if k not in old_keys]
+    removed = [k for k in old_keys if k not in new_keys]
+
+    transact_items = [
+        {
+            "Put": {
+                "TableName": TABLE_NAME,
+                "Item": {"PK": {"S": pk}, "SK": {"S": sk}},
+                "ConditionExpression": "attribute_not_exists(PK)",
+            }
+        }
+        for pk, sk in added
+    ]
+    transact_items += [
+        {"Delete": {"TableName": TABLE_NAME, "Key": {"PK": {"S": pk}, "SK": {"S": sk}}}}
+        for pk, sk in removed
+    ]
+
+    condition = unchanged_since_read(item)
+    condition["ExpressionAttributeNames"]["#n"] = "customerName"
+    condition["ExpressionAttributeValues"].update({
+        ":date": {"S": date_str},
+        ":time": {"S": time_slot},
+        ":table": {"S": table_id},
+        ":guests": {"N": str(guests)},
+        ":name": {"S": customer_name},
+        ":phone": {"S": phone},
+        ":slots": {"L": [{"S": s} for s in new_slots]},
+        ":gsi1pk": {"S": f"DATE#{restaurant_id}#{date_str}"},
+        ":gsi1sk": {"S": f"SLOT#{time_slot}#RES#{reservation_id}"},
+        ":gsi2sk": {"S": f"DATE#{date_str}#RES#{reservation_id}"},
+    })
+    transact_items.append({
+        "Update": {
+            "TableName": TABLE_NAME,
+            "Key": {"PK": {"S": f"RES#{reservation_id}"}, "SK": {"S": "METADATA"}},
+            "UpdateExpression": (
+                "SET #d = :date, timeSlot = :time, tableId = :table, guests = :guests, "
+                "#n = :name, phone = :phone, lockedSlots = :slots, "
+                "GSI1PK = :gsi1pk, GSI1SK = :gsi1sk, GSI2SK = :gsi2sk"
+            ),
+            **condition,
+        }
+    })
+
+    try:
+        dynamodb_client.transact_write_items(TransactItems=transact_items)
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "TransactionCanceledException":
+            reasons = e.response.get("CancellationReasons", [])
+            if any(r.get("Code") == "ConditionalCheckFailed" for r in reasons[:len(added)]):
+                return _response(409, {"message": "Table is already booked during this time window"})
+            return _response(409, {"message": "Reservation was changed meanwhile, please reload"})
+        raise
+
+    if (date_str, time_slot) != (item["date"], item["timeSlot"]):
+        schedule_name = item.get("scheduleName") or f"reminder-{reservation_id}"
+        delete_reminder(schedule_name)
+        schedule_reminder(
+            reservation_id,
+            schedule_name,
+            date_str,
+            time_slot,
+            int(config.get("reminderHoursBefore", 3)),
+        )
+
+    return _response(200, reservation_view({
+        **item,
+        "date": date_str,
+        "timeSlot": time_slot,
+        "tableId": table_id,
+        "guests": guests,
+        "customerName": customer_name,
+        "phone": phone,
+    }))
+
+
+# Implements: F-05, F-06
+def cancel_reservation(event, reservation_id: str):
+    item = load_own_reservation(event, reservation_id)
+    if not item:
+        return _response(404, {"message": "Reservation not found"})
+    blocker = change_blocker(item)
+    if blocker:
+        return _response(409, {"message": blocker})
+
+    condition = unchanged_since_read(item)
+    condition["ExpressionAttributeValues"].update({
+        ":cancelled": {"S": "CANCELLED"},
+        ":now": {"S": datetime.now(timezone.utc).isoformat()},
+    })
+    transact_items = [{
+        "Update": {
+            "TableName": TABLE_NAME,
+            "Key": {"PK": {"S": f"RES#{reservation_id}"}, "SK": {"S": "METADATA"}},
+            "UpdateExpression": "SET #s = :cancelled, cancelledAt = :now",
+            **condition,
+        }
+    }]
+    for slot in item.get("lockedSlots", []):
+        pk, sk = lock_key(item["restaurantId"], item["date"], slot, item["tableId"])
+        transact_items.append(
+            {"Delete": {"TableName": TABLE_NAME, "Key": {"PK": {"S": pk}, "SK": {"S": sk}}}}
+        )
+
+    try:
+        dynamodb_client.transact_write_items(TransactItems=transact_items)
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "TransactionCanceledException":
+            return _response(409, {"message": "Reservation was changed meanwhile, please reload"})
+        raise
+
+    delete_reminder(item.get("scheduleName"))
+    return _response(200, {"message": "Reservation cancelled", "reservationId": reservation_id})
+
+
+# Implements: F-01, F-02, F-03, F-05, F-06
 def lambda_handler(event, context):
     http_ctx = event.get("requestContext", {}).get("http", {})
     method = http_ctx.get("method", "")
@@ -429,5 +766,16 @@ def lambda_handler(event, context):
         return get_availability(event.get("queryStringParameters"))
     if method == "POST" and path == "/reservations":
         return create_reservation(event)
+    if method == "GET" and path == "/reservations/my":
+        return list_my_reservations(event)
+
+    reservation_id = (event.get("pathParameters") or {}).get("reservationId")
+    if reservation_id and path.startswith("/reservations/"):
+        if method == "GET":
+            return get_reservation(event, reservation_id)
+        if method == "PUT":
+            return update_reservation(event, reservation_id)
+        if method == "DELETE":
+            return cancel_reservation(event, reservation_id)
 
     return _response(404, {"message": f"Route {method} {path} not found"})

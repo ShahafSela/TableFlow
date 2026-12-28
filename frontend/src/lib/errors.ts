@@ -11,6 +11,9 @@ function badRequestMessage(message: string): string {
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 409) {
+      if (error.message.includes('already started')) return 'ההזמנה כבר התחילה ואי אפשר לשנות אותה.'
+      if (error.message.includes('cannot be changed')) return 'אי אפשר לשנות את ההזמנה. היא בוטלה או נסגרה.'
+      if (error.message.includes('changed meanwhile')) return 'ההזמנה השתנתה בינתיים. רעננו ונסו שוב.'
       return 'השעה הזו התמלאה זה עתה. בחרו שעה אחרת.'
     }
     if (error.status === 401) {

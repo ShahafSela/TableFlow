@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useServices } from '../../app/useServices'
 import { Button, ButtonLink } from '../../components/Button'
-import { Banner, EmptyState, Loading, RetryBanner } from '../../components/Feedback'
+import { EmptyState, Loading, RetryBanner } from '../../components/Feedback'
 import { StatusBadge } from '../../components/StatusBadge'
 import { formatLongDate, partyLabel, todayIso } from '../../lib/dates'
 import { useResource } from '../../lib/useResource'
@@ -15,7 +15,7 @@ import { isOpen } from './isOpen'
 const when = (item: Reservation) => `${item.date}${item.timeSlot}`
 
 export function ReservationsPage() {
-  const { reservations, mode } = useServices()
+  const { reservations } = useServices()
   const resource = useResource(() => reservations.listMine(), 'mine')
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
   const items = resource.data
@@ -33,9 +33,6 @@ export function ReservationsPage() {
   return (
     <main className={pages.narrow}>
       <h1 className={pages.title}>ההזמנות שלי</h1>
-      {mode.dataMode === 'live' ? (
-        <Banner tone="info">הזמנות אמיתיות עדיין לא מוצגות כאן. הנתונים במסך הזה להדגמה בלבד.</Banner>
-      ) : null}
       {resource.error ? <RetryBanner message={resource.error} onRetry={resource.reload} /> : null}
       {!items && !resource.error ? <Loading /> : null}
       {items ? (

@@ -1,4 +1,4 @@
-// Implements: F-03 (live booking with reservation reads still unavailable)
+// Implements: F-03, F-06 (confirmation does not depend on reading the booking back)
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -39,5 +39,5 @@ it('confirms a live booking without reading it back', async () => {
   await user.click(screen.getByRole('button', { name: 'אישור הזמנה' }))
 
   expect(await screen.findByRole('heading', { name: 'השולחן שלך שמור' })).toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: 'להזמנות שלי' })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'להזמנות שלי' })).toBeInTheDocument()
 })
