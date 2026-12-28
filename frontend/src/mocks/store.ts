@@ -122,7 +122,7 @@ export function createMockStore(persist = false) {
       return cloneRestaurant(restaurant)
     },
 
-    updateRestaurant(input: UpdateRestaurantInput): Restaurant {
+    updateRestaurant(input: Omit<UpdateRestaurantInput, 'name'> & { name?: string }): Restaurant {
       restaurant = {
         name: input.name ?? restaurant.name,
         openHour: input.openHour,
@@ -152,7 +152,7 @@ export function createMockStore(persist = false) {
       return cloneTable(table)
     },
 
-    updateTable(tableId: string, input: UpdateTableInput): RestaurantTable {
+    updateTable(tableId: string, input: Partial<UpdateTableInput>): RestaurantTable {
       const table = getTable(tableId)
       const updated: RestaurantTable = {
         ...table,

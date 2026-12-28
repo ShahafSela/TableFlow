@@ -52,7 +52,8 @@ describe('createServices', () => {
       email: 'manager@tableflow.local',
       password: 'Password1',
     })
-    await services.admin.updateTable(tableId, { isActive: false })
+    const table = (await services.admin.listTables()).find((item) => item.tableId === tableId)!
+    await services.admin.updateTable(tableId, { ...table, isActive: false })
 
     const afterDeactivate = await services.availability.getAvailability({
       date: '2026-12-22',

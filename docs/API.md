@@ -14,9 +14,9 @@
 | `GET` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Get reservation details; ownership verified via `reservation.userId == jwt.sub` |
 | `PUT` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Modify `date`, `timeSlot`, `guests`, `tableId`, `customerName` or `phone` (send only what changes); owner or `Managers`; `409` if taken, cancelled or already started |
 | `DELETE` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Cancel reservation and release table lock; ownership verified via `reservation.userId == jwt.sub` |
-| `GET` | `/admin/reservations` | Cognito (`Managers`) | `F-08` | List reservations & occupancy stats (`?from=...&to=...`) |
+| `GET` | `/admin/reservations` | Cognito (`Managers`) | `F-08` | List reservations & daily occupancy (`?restaurantId=...&from=YYYY-MM-DD&to=YYYY-MM-DD`, at most 92 days). Occupancy is booked table time out of active tables × opening hours, excluding `CANCELLED` and `NO_SHOW` |
 | `PATCH` | `/admin/reservations/{id}` | Cognito (`Managers`) | `F-10` | Check-in, modify, or cancel reservation as manager |
-| `GET` | `/admin/tables` | Cognito (`Managers`) | `F-09` | List all restaurant tables |
+| `GET` | `/admin/tables` | Cognito (`Managers`) | `F-09` | List all restaurant tables, including inactive ones (`?restaurantId=...`) |
 | `POST` | `/admin/tables` | Cognito (`Managers`) | `F-09` | Add a new table |
 | `PUT` | `/admin/tables/{tableId}` | Cognito (`Managers`) | `F-09` | Update table capacity or active status |
 | `PUT` | `/admin/restaurant` | Cognito (`Managers`) | `F-09` | Update restaurant operating hours & settings |

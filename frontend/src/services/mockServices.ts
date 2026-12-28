@@ -1,5 +1,6 @@
 // Implements: F-01, F-02, F-03, F-06, F-08, F-09, F-10 (mock services)
-import { generateTimeSlots } from '../lib/slots'
+import { addDays, slotMinutes } from '../lib/dates'
+import { isLive } from '../lib/noShow'
 import { ApiError } from './errors'
 import type {
   AdminService,
@@ -102,21 +103,21 @@ export function createMockAdminService(store: MockStore, auth: AuthService): Adm
     async listReservations(query) {
       await requireManager()
       const reservations = store.listReservationsInRange(query.from, query.to)
-      const activeTables = store.listTables().filter((table) => table.isActive).length
-      // Capacity = every active table in every bookable slot of the day.
-      const capacity = activeTables * generateTimeSlots(store.getRestaurant()).length
-      const dates = [...new Set(reservations.map((reservation) => reservation.date))]
+      const activeIds = new Set(store.listTables().filter((table) => table.isActive).map((table) => table.tableId))
+      const { openHour, closeHour, slotDurationMinutes } = store.getRestaurant()
+      const capacity = activeIds.size * (slotMinutes(closeHour) - slotMinutes(openHour))
+      const dates: string[] = []
+      for (let date = query.from; date <= query.to; date = addDays(date, 1)) dates.push(date)
       return {
         reservations,
         occupancy: dates.map((date) => {
-          const bookedTables = reservations.filter(
-            (reservation) => reservation.date === date && reservation.status !== 'CANCELLED' && reservation.status !== 'NO_SHOW',
-          ).length
+          const booked = reservations.filter((reservation) => reservation.date === date && isLive(reservation))
+          const minutes = booked.filter((reservation) => activeIds.has(reservation.tableId)).length * slotDurationMinutes
           return {
             date,
-            bookedTables,
-            activeTables,
-            percent: capacity === 0 ? 0 : Math.round((bookedTables / capacity) * 100),
+            bookedTables: booked.length,
+            activeTables: activeIds.size,
+            percent: capacity <= 0 ? 0 : Math.min(100, Math.round((minutes / capacity) * 100)),
           }
         }),
       }
@@ -129,7 +130,7 @@ export function createMockAdminService(store: MockStore, auth: AuthService): Adm
 
     async markNoShow(id: string) {
       await requireManager()
-      return store.markNoShow(id, new Date())
+      store.markNoShow(id, new Date())
     },
 
     async listTables() {
