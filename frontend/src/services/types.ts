@@ -95,22 +95,20 @@ export type CreateTableInput = {
   maxSeats: number
 }
 
-export type UpdateTableInput = {
-  tableNumber?: number
-  minSeats?: number
-  maxSeats?: number
-  isActive?: boolean
+/** The API replaces the whole table record, so every field is required. */
+export type UpdateTableInput = CreateTableInput & {
+  isActive: boolean
 }
 
 export type UpdateRestaurantInput = {
-  name?: string
+  name: string
   openHour: string
   closeHour: string
   slotDurationMinutes: number
   reminderHoursBefore?: number
 }
 
-/** Provisional F-08 occupancy row. */
+/** F-08: percent is booked table time out of active tables x opening hours. */
 export type OccupancyStat = {
   date: string
   bookedTables: number

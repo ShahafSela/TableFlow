@@ -1,6 +1,5 @@
 // Implements: F-07, F-08, F-09, F-10 (manager shell and navigation)
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { Banner } from '../../components/Feedback'
 import { useResource } from '../../lib/useResource'
 import { useAuth } from '../useAuth'
 import { useServices } from '../useServices'
@@ -15,7 +14,7 @@ const NAV = [
 
 export function ManagerLayout() {
   const { session, signOut } = useAuth()
-  const { restaurant, mode } = useServices()
+  const { restaurant } = useServices()
   const profile = useResource(() => restaurant.getRestaurant(), 'restaurant')
 
   return (
@@ -47,9 +46,6 @@ export function ManagerLayout() {
         </div>
       </aside>
       <div className={styles.main}>
-        {mode.dataMode === 'live' ? (
-          <Banner tone="info">נתוני הדגמה: ההזמנות, השולחנות ושעות הפעילות כאן אינם מחוברים לשרת.</Banner>
-        ) : null}
         <Outlet />
       </div>
     </div>

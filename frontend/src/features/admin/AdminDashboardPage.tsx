@@ -16,7 +16,7 @@ import { errorMessage } from '../../lib/errors'
 import { canReleaseTable, isLive } from '../../lib/noShow'
 import { generateTimeSlots } from '../../lib/slots'
 import { useResource } from '../../lib/useResource'
-import type { Reservation, ReservationStatus, Restaurant, RestaurantTable } from '../../services/types'
+import type { OccupancyStat, Reservation, ReservationStatus, Restaurant, RestaurantTable } from '../../services/types'
 import styles from './AdminDashboardPage.module.css'
 import { ReleaseTableDialog } from './ReleaseTableDialog'
 
@@ -24,6 +24,7 @@ type DashboardData = {
   profile: Restaurant
   tables: RestaurantTable[]
   reservations: Reservation[]
+  occupancy: OccupancyStat[]
 }
 
 const STATUS_LABEL: Record<ReservationStatus, string> = {
@@ -33,16 +34,14 @@ const STATUS_LABEL: Record<ReservationStatus, string> = {
   NO_SHOW: 'לא הגיע',
 }
 
-function percent(part: number, whole: number): number {
-  return whole === 0 ? 0 : Math.round((part / whole) * 100)
-}
-
 function guestsLabel(count: number): string {
   return count === 1 ? 'סועד אחד' : `${count} סועדים`
 }
 
 export function AdminDashboardPage() {
-  const { admin, restaurant } = useServices()
+  const { admin, restaurant, mode } = useServices()
+  // F-10 (check-in) has no backend yet
+  const canCheckIn = mode.dataMode !== 'live'
   const today = todayIso()
   const weekStart = startOfWeek(today)
   const [now, setNow] = useState(() => new Date())
@@ -61,7 +60,7 @@ export function AdminDashboardPage() {
       admin.listTables(),
       admin.listReservations({ from: weekStart, to: addDays(weekStart, 6) }),
     ])
-    return { profile, tables, reservations: result.reservations }
+    return { profile, tables, reservations: result.reservations, occupancy: result.occupancy }
   }, `dashboard|${weekStart}`)
 
   async function checkIn(reservation: Reservation) {
@@ -124,7 +123,7 @@ export function AdminDashboardPage() {
     )
   }
 
-  const { profile, tables, reservations: raw } = dashboard.data
+  const { profile, tables, reservations: raw, occupancy } = dashboard.data
   const reservations = raw.map((item) =>
     overrides[item.reservationId] ? { ...item, status: overrides[item.reservationId] } : item,
   )
@@ -133,7 +132,8 @@ export function AdminDashboardPage() {
     .filter((table) => table.isActive)
     .sort((a, b) => a.tableNumber - b.tableNumber)
   const seats = activeTables.reduce((sum, table) => sum + table.maxSeats, 0)
-  const capacity = activeTables.length * slots.length
+  const tableNumber = (tableId: string) => tables.find((table) => table.tableId === tableId)?.tableNumber ?? tableId
+  const occupancyOn = (date: string) => occupancy.find((row) => row.date === date)?.percent ?? 0
 
   const todays = reservations
     .filter((item) => item.date === today)
@@ -147,20 +147,21 @@ export function AdminDashboardPage() {
 
   const week = Array.from({ length: 7 }, (_, index) => {
     const date = addDays(weekStart, index)
-    const booked = reservations.filter((item) => item.date === date && isLive(item)).length
-    return { date, booked, value: percent(booked, capacity) }
+    return { date, value: occupancyOn(date) }
   })
-  const weekBooked = week.reduce((sum, day) => sum + day.booked, 0)
+  const weekValue = Math.round(week.reduce((sum, day) => sum + day.value, 0) / week.length)
 
+  // Bookings can start on any quarter hour, so the seating grid alone would hide some
+  const times = [...new Set([...slots, ...live.map((item) => item.timeSlot)])].sort()
   const nowMinutes = now.getHours() * 60 + now.getMinutes()
-  const currentSlot = slots.find((slot) => {
+  const currentSlot = [...times].reverse().find((slot) => {
     const start = slotMinutes(slot)
     return nowMinutes >= start && nowMinutes < start + profile.slotDurationMinutes
   })
-  const nextSlot = slots.find((slot) => slotMinutes(slot) > nowMinutes)
+  const nextSlot = times.find((slot) => slotMinutes(slot) > nowMinutes)
   const nextCount = nextSlot ? live.filter((item) => item.timeSlot === nextSlot).length : 0
 
-  const bySlot = slots
+  const bySlot = times
     .map((slot) => ({ slot, items: live.filter((item) => item.timeSlot === slot) }))
     .filter((group) => group.items.length > 0)
 
@@ -181,28 +182,30 @@ export function AdminDashboardPage() {
             {noShows > 0 ? ` · ${noShows} לא הגיעו` : ''}
           </p>
         </div>
-        <div className={styles.kpi}>
-          <p className={styles.kpiLabel}>הגיעו</p>
-          <p className={styles.kpiValue}>
-            {arrived.length}
-            <span className={styles.kpiOf}>/{live.length}</span>
-          </p>
-          <p className={styles.kpiNote}>{guestsLabel(arrivedGuests)} עד כה</p>
-        </div>
+        {canCheckIn ? (
+          <div className={styles.kpi}>
+            <p className={styles.kpiLabel}>הגיעו</p>
+            <p className={styles.kpiValue}>
+              {arrived.length}
+              <span className={styles.kpiOf}>/{live.length}</span>
+            </p>
+            <p className={styles.kpiNote}>{guestsLabel(arrivedGuests)} עד כה</p>
+          </div>
+        ) : null}
         <div className={styles.kpi}>
           <p className={styles.kpiLabel}>תפוסה היום</p>
           <p className={styles.kpiValue}>
-            {percent(live.length, capacity)}
+            {occupancyOn(today)}
             <span className={styles.kpiOf}>%</span>
           </p>
           <p className={styles.kpiNote}>
-            {live.length} מתוך {capacity} משבצות שולחן
+            מזמן השולחנות הפעילים
           </p>
         </div>
         <div className={styles.kpi}>
           <p className={styles.kpiLabel}>תפוסה השבוע</p>
           <p className={styles.kpiValue}>
-            {percent(weekBooked, capacity * 7)}
+            {weekValue}
             <span className={styles.kpiOf}>%</span>
           </p>
           <p className={styles.kpiNote}>
@@ -236,10 +239,12 @@ export function AdminDashboardPage() {
               <i data-tone="booked" />
               מוזמן
             </li>
-            <li>
-              <i data-tone="arrived" />
-              הגיע
-            </li>
+            {canCheckIn ? (
+              <li>
+                <i data-tone="arrived" />
+                הגיע
+              </li>
+            ) : null}
           </ul>
         </div>
         <div className={styles.floorScroll}>
@@ -249,7 +254,7 @@ export function AdminDashboardPage() {
                 <th scope="col" className={styles.floorCorner}>
                   שולחן
                 </th>
-                {slots.map((slot) => (
+                {times.map((slot) => (
                   <th
                     key={slot}
                     scope="col"
@@ -268,7 +273,7 @@ export function AdminDashboardPage() {
                     <span className={styles.tableNo}>{table.tableNumber}</span>
                     <span className={styles.tableSeats}>{table.maxSeats} מק׳</span>
                   </th>
-                  {slots.map((slot) => {
+                  {times.map((slot) => {
                     const booking = cell(table.tableId, slot)
                     return (
                       <td key={slot} className={slot === currentSlot ? styles.nowCol : undefined}>
@@ -335,7 +340,7 @@ export function AdminDashboardPage() {
                         <div className={styles.guest}>
                           <span className={styles.guestName}>{item.customerName}</span>
                           <span className={styles.guestMeta}>
-                            {guestsLabel(item.guests)} · שולחן {item.tableId}
+                            {guestsLabel(item.guests)} · שולחן {tableNumber(item.tableId)}
                           </span>
                         </div>
                         {item.status === 'CHECKED_IN' ? (
@@ -349,14 +354,16 @@ export function AdminDashboardPage() {
                                 שחרור שולחן
                               </button>
                             ) : null}
-                            <button
-                              type="button"
-                              className={styles.checkIn}
-                              disabled={pending[item.reservationId]}
-                              onClick={() => void checkIn(item)}
-                            >
-                              סימון הגעה
-                            </button>
+                            {canCheckIn ? (
+                              <button
+                                type="button"
+                                className={styles.checkIn}
+                                disabled={pending[item.reservationId]}
+                                onClick={() => void checkIn(item)}
+                              >
+                                סימון הגעה
+                              </button>
+                            ) : null}
                           </div>
                         )}
                       </li>

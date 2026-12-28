@@ -4,6 +4,7 @@ import { createCognitoAuthService } from './auth/cognitoAuthService'
 import { createMockAuthService } from './auth/mockAuthService'
 import type { RuntimeConfig } from './config'
 import {
+  createHttpAdminService,
   createHttpAvailabilityService,
   createHttpReservationService,
   createHttpRestaurantService,
@@ -33,16 +34,13 @@ export function createServices(config: RuntimeConfig): AppServices {
         })
       : createMockAuthService()
 
-  const mockReservations = createMockReservationService(store, auth)
-  const mockAdmin = createMockAdminService(store, auth)
-
   if (config.dataMode === 'mock') {
     return {
       mode: { dataMode: 'mock', authMode: 'mock' },
       restaurant: createMockRestaurantService(store),
       availability: createMockAvailabilityService(store),
-      reservations: mockReservations,
-      admin: mockAdmin,
+      reservations: createMockReservationService(store, auth),
+      admin: createMockAdminService(store, auth),
       auth,
     }
   }
@@ -57,7 +55,7 @@ export function createServices(config: RuntimeConfig): AppServices {
     restaurant: createHttpRestaurantService(client, config.restaurantId),
     availability: createHttpAvailabilityService(client, config.restaurantId),
     reservations: createHttpReservationService(client, config.restaurantId),
-    admin: mockAdmin,
+    admin: createHttpAdminService(client, config.restaurantId),
     auth,
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ApiClient } from './apiClient'
-import { createHttpAvailabilityService, createHttpReservationService, createHttpRestaurantService } from './httpServices'
+import { createHttpAdminService, createHttpAvailabilityService, createHttpReservationService, createHttpRestaurantService } from './httpServices'
 
 describe('http services', () => {
   it('scope every request to the configured restaurant', async () => {
@@ -38,5 +38,41 @@ describe('http services', () => {
       ['/reservations/abc12345', 'PUT', true],
       ['/reservations/abc12345', 'DELETE', true],
     ])
+  })
+
+  it('sends every manager request with a token and the restaurant', async () => {
+    const request = vi.fn().mockResolvedValue({ tables: [] })
+    const admin = createHttpAdminService({ request } as unknown as ApiClient, 'BSTLV')
+
+    await admin.listTables()
+    await admin.listReservations({ from: '2026-12-24', to: '2026-12-30' })
+    await admin.updateTable('a/1', { tableNumber: 1, minSeats: 1, maxSeats: 2, isActive: false })
+    await admin.updateRestaurant({ name: 'Cafe', openHour: '12:00', closeHour: '22:00', slotDurationMinutes: 90 })
+    await admin.markNoShow('abc12345')
+
+    expect(request.mock.calls.map(([path, init, auth]) => [path, init.method ?? 'GET', auth])).toEqual([
+      ['/admin/tables?restaurantId=BSTLV', 'GET', true],
+      ['/admin/reservations?restaurantId=BSTLV&from=2026-12-24&to=2026-12-30', 'GET', true],
+      ['/admin/tables/a%2F1', 'PUT', true],
+      ['/admin/restaurant', 'PUT', true],
+      ['/admin/reservations/abc12345/no-show', 'POST', true],
+    ])
+    expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({
+      restaurantId: 'BSTLV', tableNumber: 1, minSeats: 1, maxSeats: 2, isActive: false,
+    })
+    expect(JSON.parse(request.mock.calls[3][1].body)).toMatchObject({ restaurantId: 'BSTLV', name: 'Cafe' })
+  })
+
+  it.each([
+    { held: ['1', '2'], tableNumber: 5, expected: '5' },
+    { held: ['1', '3', 'patio'], tableNumber: 3, expected: '4' },
+  ])('gives a new table an unused id ($expected)', async ({ held, tableNumber, expected }) => {
+    const request = vi.fn().mockResolvedValue({ tables: held.map((tableId) => ({ tableId })) })
+    const admin = createHttpAdminService({ request } as unknown as ApiClient, 'BSTLV')
+
+    const created = await admin.createTable({ tableNumber, minSeats: 2, maxSeats: 4 })
+
+    expect(created.tableId).toBe(expected)
+    expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({ restaurantId: 'BSTLV', tableId: expected, tableNumber })
   })
 })

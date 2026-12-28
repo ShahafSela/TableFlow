@@ -1,10 +1,12 @@
 import json
 import os
-from datetime import datetime, timedelta
+import re
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import boto3
+from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 dynamodb = boto3.resource("dynamodb")
@@ -12,6 +14,8 @@ dynamodb_client = boto3.client("dynamodb")
 TABLE_NAME = os.environ["TABLE_NAME"]
 table = dynamodb.Table(TABLE_NAME)
 ISRAEL_TZ = ZoneInfo("Asia/Jerusalem")
+# The Tables screen asks for today + 60 days
+MAX_RANGE_DAYS = 92
 
 
 class DecimalEncoder(json.JSONEncoder):
@@ -38,6 +42,7 @@ def normalize_restaurant_id(raw_id: str | None) -> str:
     return (raw_id).strip().upper()
 
 
+# Implements: F-07
 def is_manager(event) -> bool:
     claims = (
         event.get("requestContext", {})
@@ -45,9 +50,133 @@ def is_manager(event) -> bool:
         .get("jwt", {})
         .get("claims", {})
     )
-    groups = claims.get("cognito:groups", "")
-
+    # HTTP API passes the groups claim as a string such as "[Managers Customers]"
+    groups = claims.get("cognito:groups") or []
+    if isinstance(groups, str):
+        groups = re.split(r"[\s,]+", groups.strip("[]"))
     return "Managers" in groups
+
+
+# Implements: F-08, F-09
+def query_all(**query) -> list[dict]:
+    items = []
+    while True:
+        page = table.query(**query)
+        items.extend(page.get("Items", []))
+        if "LastEvaluatedKey" not in page:
+            return items
+        query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+# Implements: F-08, F-09
+def get_table_items(restaurant_id: str) -> list[dict]:
+    return query_all(
+        KeyConditionExpression=Key("PK").eq(f"RESTAURANT#{restaurant_id}") & Key("SK").begins_with("TABLE#")
+    )
+
+
+# Implements: F-09 (Admin list tables, including inactive ones)
+def list_tables(event):
+    restaurant_id = str((event.get("queryStringParameters") or {}).get("restaurantId", "")).strip().upper()
+    if not restaurant_id:
+        return _response(400, {"message": "Missing required query parameter: restaurantId"})
+
+    tables = [
+        {
+            "tableId": item["SK"].removeprefix("TABLE#"),
+            "tableNumber": item.get("tableNumber"),
+            "minSeats": item.get("minSeats"),
+            "maxSeats": item.get("maxSeats"),
+            "isActive": item.get("isActive", True),
+        }
+        for item in get_table_items(restaurant_id)
+    ]
+    tables.sort(key=lambda t: (t["tableNumber"] or 0, t["tableId"]))
+    return _response(200, {"tables": tables})
+
+
+# Implements: F-08
+def parse_date(value) -> date | None:
+    """Strict YYYY-MM-DD, because the index key is built from the same text."""
+    try:
+        parsed = date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+    return parsed if parsed.isoformat() == value else None
+
+
+# Implements: F-08
+def minutes_of_day(value: str) -> int:
+    parsed = datetime.strptime(value, "%H:%M")
+    return parsed.hour * 60 + parsed.minute
+
+
+# Implements: F-08
+def reservation_view(item: dict) -> dict:
+    fields = ("restaurantId", "customerName", "customerEmail", "phone", "date",
+              "timeSlot", "tableId", "guests", "status", "createdAt")
+    return {
+        "reservationId": item["PK"].removeprefix("RES#"),
+        "userId": item.get("GSI2PK", "").removeprefix("USER#"),
+        **{f: item[f] for f in fields if f in item},
+    }
+
+
+# Implements: F-08 (reservations and daily occupancy for a date range)
+def list_reservations(event):
+    params = event.get("queryStringParameters") or {}
+    restaurant_id = str(params.get("restaurantId", "")).strip().upper()
+    if not restaurant_id or not params.get("from") or not params.get("to"):
+        return _response(400, {"message": "Missing required query parameters: restaurantId, from, to"})
+
+    first = parse_date(params["from"])
+    last = parse_date(params["to"])
+    if not first or not last:
+        return _response(400, {"message": "from and to must be dates in YYYY-MM-DD format"})
+    days = (last - first).days + 1
+    if days < 1:
+        return _response(400, {"message": "from must not be after to"})
+    if days > MAX_RANGE_DAYS:
+        return _response(400, {"message": f"Date range cannot exceed {MAX_RANGE_DAYS} days"})
+
+    config = table.get_item(
+        Key={"PK": f"RESTAURANT#{restaurant_id}", "SK": "CONFIG"}
+    ).get("Item")
+    if not config:
+        return _response(404, {"message": f"Restaurant '{restaurant_id}' not found"})
+
+    open_minutes = minutes_of_day(config.get("closeHour", "23:00")) - minutes_of_day(config.get("openHour", "12:00"))
+    duration_minutes = int(config.get("slotDurationMinutes", 90))
+    active_ids = {
+        t["SK"].removeprefix("TABLE#") for t in get_table_items(restaurant_id) if t.get("isActive", True)
+    }
+    # Occupancy is measured on today's active tables and opening hours, also for past dates
+    capacity_minutes = len(active_ids) * max(open_minutes, 0)
+
+    reservations = []
+    occupancy = []
+    for offset in range(days):
+        date_str = (first + timedelta(days=offset)).isoformat()
+        items = query_all(
+            IndexName="DateIndex",
+            KeyConditionExpression=Key("GSI1PK").eq(f"DATE#{restaurant_id}#{date_str}"),
+        )
+        reservations.extend(reservation_view(i) for i in items)
+
+        booked = [i for i in items if i.get("status") not in ("CANCELLED", "NO_SHOW")]
+        booked_minutes = sum(
+            len(i["lockedSlots"]) * 15 if i.get("lockedSlots") else duration_minutes
+            for i in booked
+            if i.get("tableId") in active_ids
+        )
+        occupancy.append({
+            "date": date_str,
+            "bookedTables": len(booked),
+            "activeTables": len(active_ids),
+            "percent": min(100, round(booked_minutes * 100 / capacity_minutes)) if capacity_minutes else 0,
+        })
+
+    return _response(200, {"reservations": reservations, "occupancy": occupancy})
 
 
 # Implements: F-05, F-09 (Admin update restaurant config)
@@ -291,6 +420,10 @@ def lambda_handler(event, context):
     if not is_manager(event):
         return _response(403, {"message": "Forbidden: Managers only"})
 
+    if method == "GET" and path == "/admin/reservations":
+        return list_reservations(event)
+    if method == "GET" and path == "/admin/tables":
+        return list_tables(event)
     if method == "PUT" and path == "/admin/restaurant":
         return update_restaurant(event)
     if method == "POST" and path == "/admin/tables":

@@ -12,7 +12,7 @@ import type { RestaurantTable } from '../../services/types'
 import pages from '../../styles/pages.module.css'
 
 export function AdminTablesPage() {
-  const { admin } = useServices()
+  const { admin, mode } = useServices()
   const resource = useResource(async () => {
     const today = todayIso()
     const [tables, result] = await Promise.all([
@@ -33,7 +33,8 @@ export function AdminTablesPage() {
     setActionError(null)
     setDisabling(null)
     try {
-      await admin.updateTable(table.tableId, { isActive })
+      const { tableNumber, minSeats, maxSeats } = table
+      await admin.updateTable(table.tableId, { tableNumber, minSeats, maxSeats, isActive })
       resource.reload()
     } catch (caught) {
       setActionError(errorMessage(caught))
@@ -118,7 +119,7 @@ export function AdminTablesPage() {
       {disabling ? (
         <Dialog title={`להשבית את שולחן ${disabling.tableNumber}?`} onClose={() => setDisabling(null)}>
           <div className={pages.stack}>
-            <p>יש לשולחן {booked(disabling)} הזמנות עתידיות. ההשבתה לא מבטלת אותן, וצריך להעביר אותן לשולחן אחר.</p>
+            <p>יש לשולחן {booked(disabling)} הזמנות עתידיות. ההשבתה לא מבטלת אותן{mode.dataMode === 'live' ? '.' : ', וצריך להעביר אותן לשולחן אחר.'}</p>
             <div className={pages.equal}>
               <Button variant="secondary" onClick={() => setDisabling(null)}>
                 להשאיר פעיל
@@ -167,7 +168,7 @@ function TableDialog({
     }
     setPending(true)
     try {
-      if (table) await admin.updateTable(table.tableId, input)
+      if (table) await admin.updateTable(table.tableId, { ...input, isActive: table.isActive })
       else await admin.createTable(input)
       onSaved()
     } catch (caught) {

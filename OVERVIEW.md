@@ -121,12 +121,12 @@ token = result["AuthenticationResult"]["IdToken"]
 | F-05 | Pre-arrival reminder via EventBridge Scheduler + Gmail SMTP | ✅ Done & live-tested | `reminder_handler.py` |
 | F-06 | Customer self-service: view / modify / cancel own reservations | ✅ Code done, tested locally, not yet deployed | `booking_handler.py` |
 | F-07 | Cognito RBAC (Customers + Managers groups) | ✅ Done & tested | Cognito + API GW |
-| F-08 | Manager dashboard — GET /admin/reservations via DateIndex | ❌ Not implemented | `admin_handler.py` |
+| F-08 | Manager dashboard — GET /admin/reservations via DateIndex | ✅ Code done, tested locally, not yet deployed | `admin_handler.py` |
 | F-09 | Table & restaurant config management (admin) | ✅ Done | `admin_handler.py` |
 | F-10 | Manager check-in / update / cancel — PATCH /admin/reservations/{id} | ❌ Not implemented | `admin_handler.py` |
 | F-11 | No-show release (15-min grace period, atomic lock release) | ✅ Done | `admin_handler.py` |
 
-**Next priority:** deploy and live-test F-06, then F-08 (manager dashboard), then F-10.
+**Next priority:** deploy and live-test F-06 and F-08, then F-10. Until F-10 exists, the manager screens hide check-in, edit and cancel in live mode.
 
 ---
 
@@ -270,7 +270,7 @@ python scripts/test_email_e2e.py
 |---|---|---|
 | 1 | 🟡 | `reservation_id` uses only 8 chars of a UUID (`[:8]`). Collision risk under load. Should use full UUID or add `attribute_not_exists(PK)` to the RES Put in the transaction. |
 | 2 | 🟡 | `GET /availability` queries each of the 6 lock slots with a separate `Query` call (up to 6 round trips). Can be batched or parallelised if latency becomes an issue. |
-| 3 | 🟡 | No integration tests exist yet for the admin routes (F-09, F-11). Should be added to `scripts/test_booking.py` or a separate `scripts/test_admin.py`. |
+| 3 | 🟡 | No integration tests exist yet for the admin routes (F-09, F-11). Unit tests for F-07, F-08 and listing tables are in `backend/tests/` (`pip install -r backend/requirements-dev.txt`, then `python -m unittest discover -s backend/tests`). |
 | 4 | 🟡 | Gmail App Password (`SMTP_APP_PASSWORD`) is stored in `.env` locally and as a CloudFormation `NoEcho` parameter. It is never committed, but rotating it requires a redeploy with the new password. Consider moving to AWS Secrets Manager for production. |
 
 ---

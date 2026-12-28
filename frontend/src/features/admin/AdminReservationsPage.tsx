@@ -20,7 +20,9 @@ import { ReleaseTableDialog } from './ReleaseTableDialog'
 const FILTERS: Array<'all' | ReservationStatus> = ['all', 'CONFIRMED', 'CHECKED_IN', 'NO_SHOW', 'CANCELLED']
 
 export function AdminReservationsPage() {
-  const { admin, restaurant } = useServices()
+  const { admin, restaurant, mode } = useServices()
+  // F-10 (check-in, edit, cancel) has no backend yet
+  const canManage = mode.dataMode !== 'live'
   const today = todayIso()
   const presets = [
     { label: 'היום', from: today, to: today },
@@ -96,7 +98,7 @@ export function AdminReservationsPage() {
         <TextField label="עד תאריך" type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
         <TextField label="חיפוש" type="search" placeholder="שם או טלפון" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className={pages.segmented} role="group" aria-label="סינון לפי סטטוס">
-          {FILTERS.map((value) => (
+          {FILTERS.filter((value) => canManage || value !== 'CHECKED_IN').map((value) => (
             <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
               {value === 'all' ? 'הכל' : statusLabel(value)}
             </button>
@@ -150,7 +152,7 @@ export function AdminReservationsPage() {
                     <td>
                       {isLive(item) ? (
                         <div className={pages.actions}>
-                          {item.status === 'CONFIRMED' && item.date === today ? (
+                          {canManage && item.status === 'CONFIRMED' && item.date === today ? (
                             <Button variant="secondary" small onClick={() => void patch(item, { action: 'CHECK_IN' })}>
                               סימון הגעה
                             </Button>
@@ -160,10 +162,12 @@ export function AdminReservationsPage() {
                               שחרור שולחן
                             </Button>
                           ) : null}
-                          <Button variant="ghost" small onClick={() => setEditing(item)}>
-                            עריכה
-                          </Button>
-                          {item.status === 'CONFIRMED' ? (
+                          {canManage ? (
+                            <Button variant="ghost" small onClick={() => setEditing(item)}>
+                              עריכה
+                            </Button>
+                          ) : null}
+                          {canManage && item.status === 'CONFIRMED' ? (
                             <Button variant="ghost" small onClick={() => setCancelling(item)}>
                               ביטול
                             </Button>
