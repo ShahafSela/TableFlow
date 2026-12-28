@@ -5,7 +5,7 @@ import { createMockAuthService } from './auth/mockAuthService'
 import type { RuntimeConfig } from './config'
 import {
   createHttpAvailabilityService,
-  createHttpReservationCreate,
+  createHttpReservationService,
   createHttpRestaurantService,
 } from './httpServices'
 import type { AppServices } from './interfaces'
@@ -52,16 +52,11 @@ export function createServices(config: RuntimeConfig): AppServices {
   }
 
   const client = createApiClient(config.apiUrl, () => auth.getIdToken())
-  const liveCreate = createHttpReservationCreate(client, config.restaurantId)
-
   return {
     mode: { dataMode: 'live', authMode: 'cognito' },
     restaurant: createHttpRestaurantService(client, config.restaurantId),
     availability: createHttpAvailabilityService(client, config.restaurantId),
-    reservations: {
-      ...mockReservations,
-      create: liveCreate.create,
-    },
+    reservations: createHttpReservationService(client, config.restaurantId),
     admin: mockAdmin,
     auth,
   }

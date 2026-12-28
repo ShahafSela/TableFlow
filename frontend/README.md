@@ -34,7 +34,7 @@ Vitest also loads `.env.local`, so tests must pass their config explicitly (`res
 
 Live mode always uses Cognito via `amazon-cognito-identity-js`. Mock authentication cannot be combined with live authenticated endpoints.
 
-Unimplemented customer and manager routes stay on the shared mock store. Those JSON shapes are provisional until agreed with the backend team.
+In live mode, booking and customer self-service (F-06) use the API. Unimplemented manager routes stay on the shared mock store. Those JSON shapes are provisional until agreed with the backend team.
 
 ## Scripts
 

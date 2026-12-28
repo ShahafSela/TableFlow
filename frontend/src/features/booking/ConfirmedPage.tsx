@@ -63,9 +63,7 @@ export function ConfirmedPage() {
         </li>
         <li>
           <strong>ניהול ההזמנה</strong>
-          <span className={pages.muted}>
-            {mode.dataMode === 'mock' ? 'שינוי או ביטול מ״ההזמנות שלי״.' : 'שינוי וביטול מקוונים עדיין לא זמינים. פנו למסעדה.'}
-          </span>
+          <span className={pages.muted}>שינוי או ביטול מ״ההזמנות שלי״.</span>
         </li>
         <li>
           <strong>אישור ותזכורת במייל</strong>
@@ -76,11 +74,9 @@ export function ConfirmedPage() {
           </span>
         </li>
       </ol>
-      {mode.dataMode === 'mock' ? (
-        <ButtonLink to="/reservations" block>
-          להזמנות שלי
-        </ButtonLink>
-      ) : null}
+      <ButtonLink to="/reservations" block>
+        להזמנות שלי
+      </ButtonLink>
       <ButtonLink to="/" block variant="secondary">
         חזרה לדף הבית
       </ButtonLink>

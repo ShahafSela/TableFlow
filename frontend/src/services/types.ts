@@ -1,6 +1,6 @@
 /**
  * Shared frontend domain types.
- * Customer and manager response shapes beyond the live F-01/F-02/F-03
+ * Manager response shapes beyond the live F-01/F-02/F-03/F-06
  * handlers are provisional until agreed with the backend team.
  */
 
@@ -25,10 +25,7 @@ export type AvailabilityQuery = {
   date: string
   time: string
   guests: number
-  /**
-   * When editing: treat the table held by this reservation as free.
-   * Honoured by the mock only; GET /availability does not support it yet.
-   */
+  /** When editing: treat the table held by this reservation as free. */
   excludeReservationId?: string
 }
 
@@ -60,7 +57,7 @@ export type CreateReservationResult = {
   guests: number
 }
 
-/** Provisional F-06 reservation shape. */
+/** F-06 reservation shape. Records made before F-06 have no createdAt. */
 export type Reservation = {
   reservationId: string
   customerName: string
@@ -75,7 +72,7 @@ export type Reservation = {
   createdAt: string
 }
 
-/** Provisional F-06 update payload. */
+/** F-06 update payload. */
 export type UpdateReservationInput = {
   date: string
   timeSlot: string

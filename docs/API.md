@@ -8,11 +8,11 @@
 | Method | Endpoint | Auth | Feature(s) | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/restaurant` | Public | `F-01` | Retrieve restaurant details & operating hours |
-| `GET` | `/availability` | Public | `F-02` | Check available tables (`?date=YYYY-MM-DD&time=HH:MM&guests=N`) |
+| `GET` | `/availability` | Public | `F-02` | Check available tables (`?date=YYYY-MM-DD&time=HH:MM&guests=N`; optional `excludeReservationId` treats that reservation's table as free, for editing) |
 | `POST` | `/reservations` | Cognito (`Customers` or `Managers`) | `F-03` | Create reservation atomically & schedule reminder; `userId` taken from JWT `sub` claim |
 | `GET` | `/reservations/my` | Cognito (`Customers` or `Managers`) | `F-06` | List the authenticated customer's own reservations (via `UserIndex`/`GSI2`, `GSI2PK = USER#<jwt.sub>`) |
 | `GET` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Get reservation details; ownership verified via `reservation.userId == jwt.sub` |
-| `PUT` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Modify reservation date, time, or guest count; ownership verified via `reservation.userId == jwt.sub` |
+| `PUT` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Modify `date`, `timeSlot`, `guests`, `tableId`, `customerName` or `phone` (send only what changes); owner or `Managers`; `409` if taken, cancelled or already started |
 | `DELETE` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Cancel reservation and release table lock; ownership verified via `reservation.userId == jwt.sub` |
 | `GET` | `/admin/reservations` | Cognito (`Managers`) | `F-08` | List reservations & occupancy stats (`?from=...&to=...`) |
 | `PATCH` | `/admin/reservations/{id}` | Cognito (`Managers`) | `F-10` | Check-in, modify, or cancel reservation as manager |
@@ -24,5 +24,5 @@
 ### Authorization Notes
 
 * **Public:** only `GET /restaurant` (`F-01`) and `GET /availability` (`F-02`) — visitors can browse hours and available tables before signing in to book.
-* **Customer self-service (`F-03`, `F-06`):** `POST /reservations`, `GET /reservations/my`, `GET/PUT/DELETE /reservations/{id}` require a valid Cognito JWT (`Customers` or `Managers` group). For single-reservation endpoints, ownership is verified via the JWT `sub` claim (`reservation.userId == jwt.sub`); non-owners are denied access. The literal `/reservations/my` route takes precedence over `/reservations/{id}`.
+* **Customer self-service (`F-03`, `F-06`):** `POST /reservations`, `GET /reservations/my`, `GET/PUT/DELETE /reservations/{id}` require a valid Cognito JWT (`Customers` or `Managers` group). For single-reservation endpoints, ownership is verified via the JWT `sub` claim (`reservation.userId == jwt.sub`); members of `Managers` may also access them. Other users get `404`. The literal `/reservations/my` route takes precedence over `/reservations/{id}`.
 * **Manager (`F-07`–`F-10`):** all `/admin/*` endpoints require a valid Cognito JWT **and** membership in the `Managers` group (`cognito:groups` claim), enforced by the HTTP API's native Cognito JWT Authorizer.
