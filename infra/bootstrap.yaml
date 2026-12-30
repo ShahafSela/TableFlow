@@ -1,0 +1,29 @@
+# First deploy only: creates the artifacts bucket, so the Lambda zips can be uploaded
+# before template.yaml creates the functions. The scripts then update the same stack
+# with template.yaml. Keep LambdaArtifactsBucket identical to the one there.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: TableFlow first-deploy bootstrap (artifacts bucket only)
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+
+Resources:
+  LambdaArtifactsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'tableflow-artifacts-${EnvironmentName}-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+Outputs:
+  ArtifactsBucketName:
+    Value: !Ref LambdaArtifactsBucket

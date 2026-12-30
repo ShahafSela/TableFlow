@@ -289,12 +289,19 @@ cd C:\Users\shach\DEV\TableFlow
 The script:
 1. Auto-loads `.env` from the project root (does not overwrite session vars already set).
 2. Requires `SMTP_EMAIL` and `SMTP_APP_PASSWORD` — exits with an error if either is missing.
-3. Packages all 4 Lambda zips using Python's `zipfile` (avoids PowerShell `Compress-Archive` caching bugs).
+3. Packages all 5 Lambda zips using Python's `zipfile` (avoids PowerShell `Compress-Archive` caching bugs).
 4. Uploads them to S3 with timestamped keys so CloudFormation always detects the change.
 5. Runs `cloudformation deploy` with `CAPABILITY_NAMED_IAM`, passing `SmtpEmail` and `SmtpAppPassword` as `NoEcho` parameters.
 6. Prints the stack outputs table and refreshes `outputs.json`.
 
-**macOS/Linux:** use `scripts/deploy_MAC_OS.sh` instead.
+**macOS/Linux:** `scripts/deploy_MAC_OS.sh` does the same steps (needs `aws`, `zip` and `python3`):
+
+```bash
+scripts/deploy_MAC_OS.sh               # deploy
+scripts/deploy_MAC_OS.sh --changeset   # upload and create a change set only, nothing is executed
+```
+
+**First deploy into a new account:** when the stack does not exist (or is in `REVIEW_IN_PROGRESS`), both scripts first create it from `infra/bootstrap.yaml` (the artifacts bucket only), then update it with `infra/template.yaml`. With `--changeset` on a new account nothing is uploaded, so that change set must not be executed.
 
 ### Infra bugs fixed (2026-12-26)
 

@@ -74,6 +74,28 @@ with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
 print('Created', dst)
 " $POST_CONFIRM_ZIP backend/post_confirmation_handler.py
 
+# -- First deploy: create the artifacts bucket ----------------------------------
+# A stack in REVIEW_IN_PROGRESS has only a change set and no resources yet
+$STATUS = (aws cloudformation describe-stacks `
+    --stack-name tableflow-dev `
+    --query "Stacks[0].StackStatus" `
+    --output text 2>&1 | Out-String).Trim()
+
+if ($LASTEXITCODE -ne 0 -and $STATUS -notmatch "does not exist") { Write-Error $STATUS; exit 1 }
+
+if ($STATUS -eq "ROLLBACK_COMPLETE" -or $STATUS -eq "ROLLBACK_FAILED") {
+    Write-Error "Stack tableflow-dev is in $STATUS after a failed first deploy. Check its events, delete the stack, then run again."
+    exit 1
+}
+
+if ($STATUS -match "does not exist" -or $STATUS -eq "REVIEW_IN_PROGRESS") {
+    Write-Host "First deploy: creating the artifacts bucket..."
+    aws cloudformation deploy `
+        --template-file infra/bootstrap.yaml `
+        --stack-name tableflow-dev
+    if ($LASTEXITCODE -ne 0) { Write-Error "Bootstrap deploy failed."; exit 1 }
+}
+
 # ── Upload to S3 ─────────────────────────────────────────────────────────────
 Write-Host "Uploading to S3..."
 $BUCKET = aws cloudformation describe-stacks `
