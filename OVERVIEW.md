@@ -119,14 +119,14 @@ token = result["AuthenticationResult"]["IdToken"]
 | F-03 | POST /reservations — atomic booking (TransactWriteItems) | ✅ Done & tested | `booking_handler.py` |
 | F-04 | Email confirmation via DynamoDB Streams + Gmail SMTP | ✅ Done & live-tested | `notification_handler.py` |
 | F-05 | Pre-arrival reminder via EventBridge Scheduler + Gmail SMTP | ✅ Done & live-tested | `reminder_handler.py` |
-| F-06 | Customer self-service: view / modify / cancel own reservations | ✅ Deployed to dev, tested locally, not yet live-tested | `booking_handler.py` |
+| F-06 | Customer self-service: view / modify / cancel own reservations | ✅ Done & live-tested | `booking_handler.py` |
 | F-07 | Cognito RBAC (Customers + Managers groups) | ✅ Done & tested | Cognito + API GW |
-| F-08 | Manager dashboard — GET /admin/reservations via DateIndex | ✅ Deployed to dev, tested locally, not yet live-tested | `admin_handler.py` |
+| F-08 | Manager dashboard — GET /admin/reservations via DateIndex | ✅ Done & live-tested | `admin_handler.py` |
 | F-09 | Table & restaurant config management (admin) | ✅ Done | `admin_handler.py` |
-| F-10 | Manager check-in / update / cancel — PATCH /admin/reservations/{id} | ✅ Deployed to dev, tested locally, not yet live-tested | `admin_handler.py` |
+| F-10 | Manager check-in / update / cancel — PATCH /admin/reservations/{id} | ✅ Done & live-tested | `admin_handler.py` |
 | F-11 | No-show release (15-min grace period, atomic lock release) | ✅ Done | `admin_handler.py` |
 
-**Next priority:** live-test F-06, F-08 and F-10. Deploy with the updated scripts: the booking and admin zips must include `reservation_utils.py`.
+F-06, F-08 and F-10 are deployed to dev, were tested manually on 2026-12-30 (frontend run locally) and run fine. Deploy with the updated scripts: the booking and admin zips must include `reservation_utils.py`.
 
 ---
 
