@@ -2,6 +2,7 @@
 
 ## 1. Core Architectural Stack (100% Serverless on AWS)
 - **Infrastructure as Code (IaC):** Pure **AWS CloudFormation** (`infra/template.yaml`) ONLY. Do NOT use AWS SAM, CDK, or Terraform. Every AWS resource must be parameterized by `EnvironmentName` (`dev`, `staging`, `prod`) so the entire stack deploys cleanly from scratch into any AWS account.
+  - The one exception is `infra/bootstrap.yaml`, used on the first deploy only: it creates the artifacts bucket so the Lambda zips can be uploaded before `infra/template.yaml` creates the functions. Its `LambdaArtifactsBucket` must stay identical to the one in `template.yaml`.
 - **Database:** **Amazon DynamoDB** Single-Table Design (`TableFlowData-${EnvironmentName}`, `PAY_PER_REQUEST`, DynamoDB Streams enabled with `NEW_AND_OLD_IMAGES`).
   - Entities: `RESTAURANT#MAIN` (`CONFIG` and `TABLE#<tableId>`), `LOCK#<date>#<timeSlot>` (`TABLE#<tableId>`), and `RES#<reservationId>` (`METADATA`).
   - Indexes: `DateIndex` (`GSI1PK` / `GSI1SK`) for manager daily/weekly queries, and `UserIndex` (`GSI2PK` / `GSI2SK`) for customer reservation history.
