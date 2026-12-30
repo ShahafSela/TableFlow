@@ -39,9 +39,7 @@ function guestsLabel(count: number): string {
 }
 
 export function AdminDashboardPage() {
-  const { admin, restaurant, mode } = useServices()
-  // F-10 (check-in) has no backend yet
-  const canCheckIn = mode.dataMode !== 'live'
+  const { admin, restaurant } = useServices()
   const today = todayIso()
   const weekStart = startOfWeek(today)
   const [now, setNow] = useState(() => new Date())
@@ -182,16 +180,14 @@ export function AdminDashboardPage() {
             {noShows > 0 ? ` · ${noShows} לא הגיעו` : ''}
           </p>
         </div>
-        {canCheckIn ? (
-          <div className={styles.kpi}>
-            <p className={styles.kpiLabel}>הגיעו</p>
-            <p className={styles.kpiValue}>
-              {arrived.length}
-              <span className={styles.kpiOf}>/{live.length}</span>
-            </p>
-            <p className={styles.kpiNote}>{guestsLabel(arrivedGuests)} עד כה</p>
-          </div>
-        ) : null}
+        <div className={styles.kpi}>
+          <p className={styles.kpiLabel}>הגיעו</p>
+          <p className={styles.kpiValue}>
+            {arrived.length}
+            <span className={styles.kpiOf}>/{live.length}</span>
+          </p>
+          <p className={styles.kpiNote}>{guestsLabel(arrivedGuests)} עד כה</p>
+        </div>
         <div className={styles.kpi}>
           <p className={styles.kpiLabel}>תפוסה היום</p>
           <p className={styles.kpiValue}>
@@ -239,12 +235,10 @@ export function AdminDashboardPage() {
               <i data-tone="booked" />
               מוזמן
             </li>
-            {canCheckIn ? (
-              <li>
-                <i data-tone="arrived" />
-                הגיע
-              </li>
-            ) : null}
+            <li>
+              <i data-tone="arrived" />
+              הגיע
+            </li>
           </ul>
         </div>
         <div className={styles.floorScroll}>
@@ -354,16 +348,14 @@ export function AdminDashboardPage() {
                                 שחרור שולחן
                               </button>
                             ) : null}
-                            {canCheckIn ? (
-                              <button
-                                type="button"
-                                className={styles.checkIn}
-                                disabled={pending[item.reservationId]}
-                                onClick={() => void checkIn(item)}
-                              >
-                                סימון הגעה
-                              </button>
-                            ) : null}
+                            <button
+                              type="button"
+                              className={styles.checkIn}
+                              disabled={pending[item.reservationId]}
+                              onClick={() => void checkIn(item)}
+                            >
+                              סימון הגעה
+                            </button>
                           </div>
                         )}
                       </li>

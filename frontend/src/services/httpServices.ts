@@ -1,6 +1,5 @@
-// Implements: F-01, F-02, F-03, F-06, F-08, F-09, F-11
+// Implements: F-01, F-02, F-03, F-06, F-08, F-09, F-10, F-11
 import type { ApiClient } from './apiClient'
-import { ApiError } from './errors'
 import type { AdminService, AvailabilityService, ReservationService, RestaurantService } from './interfaces'
 import type {
   AdminReservationsResult,
@@ -67,7 +66,7 @@ export function createHttpReservationService(client: ApiClient, restaurantId: st
   }
 }
 
-// Implements: F-08, F-09, F-11
+// Implements: F-08, F-09, F-10, F-11
 export function createHttpAdminService(client: ApiClient, restaurantId: string): AdminService {
   const send = <T>(path: string, method: string, body?: object) =>
     client.request<T>(path, { method, body: body && JSON.stringify({ ...body, restaurantId }) }, true)
@@ -105,9 +104,8 @@ export function createHttpAdminService(client: ApiClient, restaurantId: string):
     async markNoShow(id) {
       await send(`/admin/reservations/${encodeURIComponent(id)}/no-show`, 'POST')
     },
-    // F-10 has no backend yet, so the screens hide its controls in live mode
-    patchReservation() {
-      return Promise.reject(new ApiError(501, 'Manager check-in, edit and cancel are not available yet'))
+    patchReservation(id, action) {
+      return send<Reservation>(`/admin/reservations/${encodeURIComponent(id)}`, 'PATCH', action)
     },
   }
 }

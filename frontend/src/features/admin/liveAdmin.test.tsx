@@ -32,6 +32,7 @@ async function renderLive(path: string, table = tables[0]!) {
   const mock = createServices(resolveRuntimeConfig({}))
   await mock.auth.signIn({ email: 'manager@tableflow.local', password: 'Password1' })
   const updateTable = vi.fn().mockResolvedValue(table)
+  const patchReservation = vi.fn().mockResolvedValue(booking)
   const services = {
     ...mock,
     mode: { dataMode: 'live', authMode: 'cognito' } as const,
@@ -43,6 +44,7 @@ async function renderLive(path: string, table = tables[0]!) {
         occupancy: [{ date: todayIso(), bookedTables: 1, activeTables: 1, percent: 37 }],
       }),
       updateTable,
+      patchReservation,
     },
   }
   render(
@@ -54,33 +56,36 @@ async function renderLive(path: string, table = tables[0]!) {
       </AuthProvider>
     </ServicesProvider>,
   )
-  return { updateTable }
+  return { updateTable, patchReservation }
 }
 
 describe('manager screens in live mode', () => {
   beforeEach(() => sessionStorage.clear())
   afterEach(cleanup)
 
-  it('shows an off-grid booking and the server occupancy, without check-in', async () => {
-    await renderLive('/admin')
+  it('shows an off-grid booking and the server occupancy, and checks the guest in', async () => {
+    const user = userEvent.setup()
+    const { patchReservation } = await renderLive('/admin')
 
     const map = within(await screen.findByRole('table'))
     expect(map.getByRole('columnheader', { name: /20:15/ })).toBeInTheDocument()
     expect(map.getByText('נועה')).toBeInTheDocument()
     expect(screen.getByText(/שולחן 7/)).toBeInTheDocument()
     expect(screen.getByText('תפוסה היום').parentElement).toHaveTextContent('37%')
-    expect(screen.queryByRole('button', { name: 'סימון הגעה' })).not.toBeInTheDocument()
-    expect(screen.queryByText('הגיע')).not.toBeInTheDocument()
     expect(screen.queryByText(/נתוני הדגמה/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'סימון הגעה' }))
+    expect(patchReservation).toHaveBeenCalledWith('abc12345', { action: 'CHECK_IN' })
   })
 
-  it('hides check-in, edit and cancel on the reservations screen', async () => {
-    await renderLive('/admin/reservations')
+  it('cancels a booking from the reservations screen', async () => {
+    const user = userEvent.setup()
+    const { patchReservation } = await renderLive('/admin/reservations')
 
-    expect(await screen.findByText('נועה')).toBeInTheDocument()
-    for (const name of ['סימון הגעה', 'עריכה', 'ביטול', 'הגיע']) {
-      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
-    }
+    await user.click(await screen.findByRole('button', { name: 'ביטול' }))
+    await user.click(screen.getByRole('button', { name: 'כן, לבטל' }))
+
+    expect(patchReservation).toHaveBeenCalledWith('abc12345', { action: 'CANCEL' })
   })
 
   it('keeps a deactivated table deactivated when it is edited', async () => {

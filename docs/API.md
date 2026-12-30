@@ -15,7 +15,7 @@
 | `PUT` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Modify `date`, `timeSlot`, `guests`, `tableId`, `customerName` or `phone` (send only what changes); owner or `Managers`; `409` if taken, cancelled or already started |
 | `DELETE` | `/reservations/{id}` | Cognito (`Customers` or `Managers`, owner only) | `F-06` | Cancel reservation and release table lock; ownership verified via `reservation.userId == jwt.sub` |
 | `GET` | `/admin/reservations` | Cognito (`Managers`) | `F-08` | List reservations & daily occupancy (`?restaurantId=...&from=YYYY-MM-DD&to=YYYY-MM-DD`, at most 92 days). Occupancy is booked table time out of active tables × opening hours, excluding `CANCELLED` and `NO_SHOW` |
-| `PATCH` | `/admin/reservations/{id}` | Cognito (`Managers`) | `F-10` | Check-in, modify, or cancel reservation as manager |
+| `PATCH` | `/admin/reservations/{id}` | Cognito (`Managers`) | `F-10` | Body `{"restaurantId": "...", "action": "CHECK_IN" \| "CANCEL" \| "UPDATE"}`. `CHECK_IN`: confirmed booking, on its date only. `CANCEL`: confirmed booking, also after its start time. `UPDATE`: any of `date`, `timeSlot`, `guests`, `tableId`, `customerName`, `phone`; after check-in the date and time are fixed. `409` if the table is taken or the status does not allow it |
 | `GET` | `/admin/tables` | Cognito (`Managers`) | `F-09` | List all restaurant tables, including inactive ones (`?restaurantId=...`) |
 | `POST` | `/admin/tables` | Cognito (`Managers`) | `F-09` | Add a new table |
 | `PUT` | `/admin/tables/{tableId}` | Cognito (`Managers`) | `F-09` | Update table capacity or active status |
