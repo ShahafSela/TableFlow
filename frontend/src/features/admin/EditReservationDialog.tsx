@@ -5,6 +5,7 @@ import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { Banner } from '../../components/Feedback'
 import { SelectField, TextField } from '../../components/TextField'
+import { parseIsoDate, slotMinutes } from '../../lib/dates'
 import { errorMessage } from '../../lib/errors'
 import { generateTimeSlots } from '../../lib/slots'
 import { useResource } from '../../lib/useResource'
@@ -31,17 +32,27 @@ export function EditReservationDialog({
   const [pending, setPending] = useState(false)
   const slots = generateTimeSlots(profile)
   const validDate = isValidDate(draft.date)
+  const sameSlot = draft.date === item.date && draft.timeSlot === item.timeSlot
+  const arrived = item.status === 'CHECKED_IN'
 
   const free = useResource(
     async () => {
       if (!validDate) return []
-      const result = await availability.getAvailability({ date: draft.date, time: draft.timeSlot, guests: draft.guests })
+      // Availability refuses past times. For a booking that already started, the save checks the table instead.
+      const start = parseIsoDate(draft.date)
+      start.setMinutes(slotMinutes(draft.timeSlot))
+      if (sameSlot && start.getTime() <= Date.now()) return tables.map((table) => table.tableId)
+      const result = await availability.getAvailability({
+        date: draft.date,
+        time: draft.timeSlot,
+        guests: draft.guests,
+        excludeReservationId: item.reservationId,
+      })
       return result.availableTables.map((table) => table.tableId)
     },
     `${draft.date}|${draft.timeSlot}|${draft.guests}`,
   )
 
-  const sameSlot = draft.date === item.date && draft.timeSlot === item.timeSlot
   const options = tables.filter(
     (table) =>
       table.isActive &&
@@ -83,8 +94,8 @@ export function EditReservationDialog({
         <TextField label="שם" value={draft.customerName} onChange={(e) => change({ customerName: e.target.value })} />
         <TextField label="טלפון" type="tel" dir="ltr" value={draft.phone} onChange={(e) => change({ phone: e.target.value })} />
         <div className={pages.pair}>
-          <TextField label="תאריך" type="date" value={draft.date} onChange={(e) => change({ date: e.target.value })} />
-          <SelectField label="שעה" value={draft.timeSlot} onChange={(e) => change({ timeSlot: e.target.value })}>
+          <TextField label="תאריך" type="date" value={draft.date} disabled={arrived} onChange={(e) => change({ date: e.target.value })} />
+          <SelectField label="שעה" value={draft.timeSlot} disabled={arrived} onChange={(e) => change({ timeSlot: e.target.value })}>
             {(slots.includes(item.timeSlot) ? slots : [item.timeSlot, ...slots]).map((slot) => (
               <option key={slot}>{slot}</option>
             ))}

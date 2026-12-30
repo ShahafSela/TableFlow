@@ -36,7 +36,7 @@ with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
     for f in files:
         import os; z.write(f, os.path.basename(f))
 print('Created', dst)
-" $BOOKING_ZIP      backend/booking_handler.py
+" $BOOKING_ZIP      backend/booking_handler.py backend/reservation_utils.py
 python -c "
 import zipfile, sys
 files = sys.argv[1:]
@@ -45,7 +45,7 @@ with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
     for f in files:
         import os; z.write(f, os.path.basename(f))
 print('Created', dst)
-" $ADMIN_ZIP        backend/admin_handler.py
+" $ADMIN_ZIP        backend/admin_handler.py   backend/reservation_utils.py
 python -c "
 import zipfile, sys
 files = sys.argv[1:]

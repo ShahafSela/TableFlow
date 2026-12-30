@@ -49,6 +49,7 @@ describe('http services', () => {
     await admin.updateTable('a/1', { tableNumber: 1, minSeats: 1, maxSeats: 2, isActive: false })
     await admin.updateRestaurant({ name: 'Cafe', openHour: '12:00', closeHour: '22:00', slotDurationMinutes: 90 })
     await admin.markNoShow('abc12345')
+    await admin.patchReservation('abc12345', { action: 'CHECK_IN' })
 
     expect(request.mock.calls.map(([path, init, auth]) => [path, init.method ?? 'GET', auth])).toEqual([
       ['/admin/tables?restaurantId=BSTLV', 'GET', true],
@@ -56,11 +57,13 @@ describe('http services', () => {
       ['/admin/tables/a%2F1', 'PUT', true],
       ['/admin/restaurant', 'PUT', true],
       ['/admin/reservations/abc12345/no-show', 'POST', true],
+      ['/admin/reservations/abc12345', 'PATCH', true],
     ])
     expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({
       restaurantId: 'BSTLV', tableNumber: 1, minSeats: 1, maxSeats: 2, isActive: false,
     })
     expect(JSON.parse(request.mock.calls[3][1].body)).toMatchObject({ restaurantId: 'BSTLV', name: 'Cafe' })
+    expect(JSON.parse(request.mock.calls[5][1].body)).toEqual({ restaurantId: 'BSTLV', action: 'CHECK_IN' })
   })
 
   it.each([

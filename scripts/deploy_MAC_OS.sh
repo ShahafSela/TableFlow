@@ -9,8 +9,8 @@ NOTIFICATION_ZIP="notification-lambda-${TS}.zip"
 REMINDER_ZIP="reminder-lambda-${TS}.zip"
 
 # 1. Zip the Lambda handlers
-zip -j "$BOOKING_ZIP" backend/booking_handler.py
-zip -j "$ADMIN_ZIP" backend/admin_handler.py
+zip -j "$BOOKING_ZIP" backend/booking_handler.py backend/reservation_utils.py
+zip -j "$ADMIN_ZIP" backend/admin_handler.py backend/reservation_utils.py
 zip -j "$NOTIFICATION_ZIP" backend/notification_handler.py backend/email_utils.py
 zip -j "$REMINDER_ZIP" backend/reminder_handler.py backend/email_utils.py
 

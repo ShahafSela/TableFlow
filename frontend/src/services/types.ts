@@ -126,7 +126,7 @@ export type AdminReservationsResult = {
   occupancy: OccupancyStat[]
 }
 
-/** Provisional F-10 manager patch payload. */
+/** F-10 manager patch payload. */
 export type ManagerReservationAction =
   | { action: 'CHECK_IN' }
   | { action: 'CANCEL' }

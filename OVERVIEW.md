@@ -123,10 +123,10 @@ token = result["AuthenticationResult"]["IdToken"]
 | F-07 | Cognito RBAC (Customers + Managers groups) | ✅ Done & tested | Cognito + API GW |
 | F-08 | Manager dashboard — GET /admin/reservations via DateIndex | ✅ Deployed to dev, tested locally, not yet live-tested | `admin_handler.py` |
 | F-09 | Table & restaurant config management (admin) | ✅ Done | `admin_handler.py` |
-| F-10 | Manager check-in / update / cancel — PATCH /admin/reservations/{id} | ❌ Not implemented | `admin_handler.py` |
+| F-10 | Manager check-in / update / cancel — PATCH /admin/reservations/{id} | ✅ Code done, tested locally, not yet deployed | `admin_handler.py` |
 | F-11 | No-show release (15-min grace period, atomic lock release) | ✅ Done | `admin_handler.py` |
 
-**Next priority:** live-test F-06 and F-08, then F-10. Until F-10 exists, the manager screens hide check-in, edit and cancel in live mode.
+**Next priority:** deploy F-10, then live-test F-06, F-08 and F-10. Deploy with the updated scripts: the booking and admin zips must include `reservation_utils.py`.
 
 ---
 
@@ -270,7 +270,7 @@ python scripts/test_email_e2e.py
 |---|---|---|
 | 1 | 🟡 | `reservation_id` uses only 8 chars of a UUID (`[:8]`). Collision risk under load. Should use full UUID or add `attribute_not_exists(PK)` to the RES Put in the transaction. |
 | 2 | 🟡 | `GET /availability` queries each of the 6 lock slots with a separate `Query` call (up to 6 round trips). Can be batched or parallelised if latency becomes an issue. |
-| 3 | 🟡 | No integration tests exist yet for the admin routes (F-09, F-11). Unit tests for F-07, F-08 and listing tables are in `backend/tests/` (`pip install -r backend/requirements-dev.txt`, then `python -m unittest discover -s backend/tests`). |
+| 3 | 🟡 | No integration tests exist yet for the admin routes (F-09, F-10, F-11). Unit tests for F-07, F-08, F-10 and listing tables are in `backend/tests/` (`pip install -r backend/requirements-dev.txt`, then `python -m unittest discover -s backend/tests`). |
 | 4 | 🟡 | Gmail App Password (`SMTP_APP_PASSWORD`) is stored in `.env` locally and as a CloudFormation `NoEcho` parameter. It is never committed, but rotating it requires a redeploy with the new password. Consider moving to AWS Secrets Manager for production. |
 
 ---
@@ -328,7 +328,8 @@ Three `UPDATE_FAILED` errors were found and resolved during a deploy attempt. Do
 TableFlow/
 ├── backend/
 │   ├── booking_handler.py      # F-01, F-02, F-03, F-05
-│   ├── admin_handler.py        # F-09, F-10, F-11
+│   ├── admin_handler.py        # F-07, F-08, F-09, F-10, F-11
+│   ├── reservation_utils.py    # Shared slot, lock and reminder logic (booking + admin Lambdas)
 │   ├── notification_handler.py # F-04
 │   ├── email_utils.py          # Shared Gmail SMTP helpers (F-04, F-05)
 │   └── reminder_handler.py     # F-05

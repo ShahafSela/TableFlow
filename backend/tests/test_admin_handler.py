@@ -1,12 +1,15 @@
-# Tests: F-07, F-08, F-09
+# Tests: F-07, F-08, F-09, F-10
 """Run from the repository root: python -m unittest discover -s backend/tests"""
 import json
 import os
 import sys
 import unittest
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
+
+from botocore.exceptions import ClientError
 
 # Dummy credentials so the tests never load the developer's AWS profile
 os.environ.update(
@@ -206,6 +209,145 @@ class ListReservationsTest(unittest.TestCase):
 
     def test_unknown_restaurant(self):
         self.assertEqual(self.get(fake=FakeTable(config=None))[0], 404)
+
+
+class FakeClient:
+    def __init__(self, cancel_codes=None):
+        self.cancel_codes = cancel_codes
+        self.transactions = []
+
+    def transact_write_items(self, TransactItems):
+        if self.cancel_codes is not None:
+            raise ClientError(
+                {
+                    "Error": {"Code": "TransactionCanceledException"},
+                    "CancellationReasons": [{"Code": c} for c in self.cancel_codes],
+                },
+                "TransactWriteItems",
+            )
+        self.transactions.append(TransactItems)
+
+
+class ItemTable:
+    """Serves the reservation, restaurant config and tables by key."""
+
+    def __init__(self, *items):
+        self.items = {(i["PK"], i["SK"]): i for i in items}
+
+    def get_item(self, Key, **kwargs):
+        item = self.items.get((Key["PK"], Key["SK"]))
+        return {"Item": item} if item else {}
+
+
+class PatchReservationTest(unittest.TestCase):
+    today = datetime.now(admin_handler.ISRAEL_TZ).date().isoformat()
+    future = (datetime.now(admin_handler.ISRAEL_TZ).date() + timedelta(days=5)).isoformat()
+
+    def booking(self, day=None, status="CONFIRMED"):
+        item = reservation("r1", day or self.future, status=status)
+        item["lockedSlots"] = ["18:00", "18:15", "18:30", "18:45", "19:00", "19:15"]
+        return item
+
+    def patch_it(self, body, item=None, cancel_codes=None, groups="[Managers]"):
+        item = item or self.booking()
+        config = {"PK": "RESTAURANT#MAIN", "SK": "CONFIG", **CONFIG}
+        fake = ItemTable(item, config, table_item("1", 1), table_item("2", 2), table_item("off", 3, active=False))
+        client = FakeClient(cancel_codes)
+        event = {
+            "rawPath": "/admin/reservations/r1",
+            "pathParameters": {"reservationId": "r1"},
+            "body": body if isinstance(body, str) else json.dumps(body),
+            "requestContext": {
+                "http": {"method": "PATCH"},
+                "authorizer": {"jwt": {"claims": {"cognito:groups": groups}}},
+            },
+        }
+        with patch.object(admin_handler, "table", fake), \
+                patch.object(admin_handler, "dynamodb_client", client), \
+                patch.object(admin_handler, "delete_reminder") as delete, \
+                patch.object(admin_handler, "schedule_reminder") as schedule:
+            response = admin_handler.lambda_handler(event, None)
+        self.client, self.deleted, self.scheduled = client, delete, schedule
+        return response["statusCode"], json.loads(response["body"])
+
+    def operations(self, kind):
+        return [op[kind] for t in self.client.transactions for op in t if kind in op]
+
+    def test_managers_only(self):
+        self.assertEqual(self.patch_it({"action": "CANCEL"}, groups="[Customers]")[0], 403)
+        self.assertEqual(self.client.transactions, [])
+
+    def test_rejects_bad_input(self):
+        for body in ("{", "[]", {}, {"action": "DELETE"}, {"action": "UPDATE"},
+                     {"action": "UPDATE", "guests": 0}, {"action": "UPDATE", "phone": " "}):
+            with self.subTest(body=body):
+                self.assertEqual(self.patch_it(body)[0], 400)
+                self.assertEqual(self.client.transactions, [])
+
+    def test_check_in_today_keeps_the_table_and_drops_the_reminder(self):
+        status, body = self.patch_it({"action": "CHECK_IN"}, self.booking(self.today))
+        self.assertEqual((status, body["status"]), (200, "CHECKED_IN"))
+        self.assertEqual(self.operations("Delete"), [])
+        self.deleted.assert_called_once_with("internal")
+
+    def test_check_in_is_refused_on_another_day_or_status(self):
+        self.assertEqual(self.patch_it({"action": "CHECK_IN"})[0], 409)
+        self.assertEqual(self.patch_it({"action": "CHECK_IN"}, self.booking(self.today, "CANCELLED"))[0], 409)
+
+    def test_cancel_releases_every_lock(self):
+        status, body = self.patch_it({"action": "CANCEL"}, self.booking(self.today))
+        self.assertEqual((status, body["status"]), (200, "CANCELLED"))
+        self.assertEqual(len(self.operations("Delete")), 6)
+        self.deleted.assert_called_once_with("internal")
+
+    def test_cancel_only_from_confirmed(self):
+        for state in ("CHECKED_IN", "CANCELLED", "NO_SHOW"):
+            with self.subTest(state=state):
+                self.assertEqual(self.patch_it({"action": "CANCEL"}, self.booking(status=state))[0], 409)
+
+    def test_changing_the_time_moves_only_the_locks_that_differ(self):
+        status, body = self.patch_it({"action": "UPDATE", "timeSlot": "18:30"})
+        self.assertEqual((status, body["timeSlot"]), (200, "18:30"))
+        self.assertEqual(len(self.operations("Put")), 2)
+        self.assertEqual(len(self.operations("Delete")), 2)
+        self.scheduled.assert_called_once()
+
+    def test_moves_a_started_booking_to_another_table(self):
+        status, body = self.patch_it(
+            {"action": "UPDATE", "tableId": "2"}, self.booking("2020-01-01", "CHECKED_IN"))
+        self.assertEqual((status, body["tableId"]), (200, "2"))
+        self.assertEqual(len(self.operations("Put")), 6)
+        self.scheduled.assert_not_called()
+
+    def test_refuses_impossible_changes(self):
+        cases = (
+            ({"timeSlot": "19:00"}, self.booking(status="CHECKED_IN"), 409),
+            ({"date": "2020-01-01"}, None, 400),
+            ({"timeSlot": "21:00"}, None, 400),
+            ({"tableId": "9"}, None, 404),
+            ({"tableId": "off"}, None, 409),
+            ({"guests": 9}, None, 400),
+            ({"phone": "1"}, self.booking(status="CANCELLED"), 409),
+        )
+        for changes, item, expected in cases:
+            with self.subTest(changes=changes):
+                self.assertEqual(self.patch_it({"action": "UPDATE", **changes}, item)[0], expected)
+                self.assertEqual(self.client.transactions, [])
+
+    def test_conflicts(self):
+        status, body = self.patch_it(
+            {"action": "UPDATE", "tableId": "2"}, cancel_codes=["ConditionalCheckFailed"] + ["None"] * 12)
+        self.assertEqual(status, 409)
+        self.assertIn("already booked", body["message"])
+        status, body = self.patch_it({"action": "CANCEL"}, cancel_codes=["ConditionalCheckFailed"])
+        self.assertEqual(status, 409)
+        self.assertIn("reload", body["message"])
+        self.deleted.assert_not_called()
+
+    def test_unknown_reservation(self):
+        missing = self.booking()
+        missing["PK"] = "RES#other"
+        self.assertEqual(self.patch_it({"action": "CANCEL"}, missing)[0], 404)
 
 
 if __name__ == "__main__":

@@ -8,13 +8,20 @@ import boto3
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 from datetime import timedelta
-from zoneinfo import ZoneInfo
+
+from reservation_utils import (
+    ISRAEL_TZ,
+    delete_reminder,
+    get_interval_slots,
+    lock_key,
+    schedule_reminder,
+    validate_booking_time,
+)
 
 dynamodb = boto3.resource("dynamodb")
 dynamodb_client = boto3.client("dynamodb")
 TABLE_NAME = os.environ["TABLE_NAME"]
 table = dynamodb.Table(TABLE_NAME)
-scheduler = boto3.client("scheduler")
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -37,76 +44,8 @@ def _response(status_code: int, body: dict):
         "body": json.dumps(body, cls=DecimalEncoder),
     }
 
-ISRAEL_TZ = ZoneInfo("Asia/Jerusalem")
-
-def get_interval_slots(start_time: str, duration_minutes: int = 90, step_minutes: int = 15) -> list[str]:
-    """
-    עבור '20:00' ו-90 דקות מחזיר:
-    ['20:00', '20:15', '20:30', '20:45', '21:00', '21:15']
-    """
-    start_dt = datetime.strptime(start_time, "%H:%M")
-    num_blocks = duration_minutes // step_minutes
-    return [
-        (start_dt + timedelta(minutes=i * step_minutes)).strftime("%H:%M")
-        for i in range(num_blocks)
-    ]
-
-def validate_booking_time(date_str: str, time_str: str, open_hour: str, close_hour: str, duration_minutes: int = 90) -> str | None:
-    """
-    מחזיר הודעת שגיאה אם הזמן לא תקין, או None אם הכל תקין.
-    """
-    try:
-        booking_dt = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
-    except ValueError:
-        return "Invalid date or time format. Expected YYYY-MM-DD and HH:MM"
-
-    # Lock keys are built from these strings, so "9:00" and "09:00" must not both be accepted
-    if booking_dt.strftime("%Y-%m-%d %H:%M") != f"{date_str} {time_str}":
-        return "Invalid date or time format. Expected YYYY-MM-DD and HH:MM"
-
-    if booking_dt.minute % 15 != 0:
-        return "Time slot must be in 15-minute increments (e.g. 20:00, 20:15, 20:30)"
-
-    if booking_dt < datetime.now(ISRAEL_TZ):
-        return "Cannot book a reservation in the past"
-
-    open_dt = datetime.strptime(f"{date_str} {open_hour}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
-    close_dt = datetime.strptime(f"{date_str} {close_hour}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
-    if booking_dt < open_dt or (booking_dt + timedelta(minutes=duration_minutes)) > close_dt:
-        return f"Booking must fit within opening hours ({open_hour}-{close_hour})"
-
-    return None
-
 def normalize_restaurant_id(raw_id: str | None) -> str:
     return (raw_id).strip().upper()
-
-# Implements: F-05
-def schedule_reminder(reservation_id: str, schedule_name: str, date_str: str, time_slot: str, hours_before: int):
-    """Creates the one-time reminder. Never raises: the booking is already committed."""
-    reservation_dt = datetime.strptime(f"{date_str} {time_slot}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
-    remind_at = reservation_dt.astimezone(timezone.utc) - timedelta(hours=hours_before)
-
-    # Booked too close to the reservation time: the confirmation email is enough
-    if remind_at <= datetime.now(timezone.utc):
-        return
-
-    try:
-        scheduler.create_schedule(
-            Name=schedule_name,
-            GroupName=os.environ["SCHEDULE_GROUP"],
-            ScheduleExpression=f"at({remind_at.strftime('%Y-%m-%dT%H:%M:%S')})",
-            ScheduleExpressionTimezone="UTC",
-            FlexibleTimeWindow={"Mode": "OFF"},
-            ActionAfterCompletion="DELETE",
-            Target={
-                "Arn": os.environ["REMINDER_FUNCTION_ARN"],
-                "RoleArn": os.environ["SCHEDULER_ROLE_ARN"],
-                "Input": json.dumps({"reservationId": reservation_id}),
-            },
-        )
-    except Exception as e:
-        print(f"Failed to schedule reminder for reservation {reservation_id}: {e!r}")
-
 
 # Implements: F-01
 def get_restaurant(query_params: dict):
@@ -204,7 +143,7 @@ def reservation_locks(reservation_id: str | None, restaurant_id: str, date_str: 
     item = get_reservation_item(reservation_id)
     if (
         not item
-        or item.get("status") != "CONFIRMED"
+        or item.get("status") not in ("CONFIRMED", "CHECKED_IN")
         or item.get("restaurantId") != restaurant_id
         or item.get("date") != date_str
     ):
@@ -446,21 +385,6 @@ def create_reservation(event):
     )
 
 
-# Implements: F-05, F-06
-def delete_reminder(schedule_name: str | None):
-    """Never raises: the change is already committed."""
-    if not schedule_name:
-        return
-    try:
-        scheduler.delete_schedule(Name=schedule_name, GroupName=os.environ["SCHEDULE_GROUP"])
-    except ClientError as e:
-        # Missing is normal: already fired, or the booking was too close to get a reminder
-        if e.response["Error"]["Code"] != "ResourceNotFoundException":
-            print(f"Failed to delete reminder {schedule_name}: {e!r}")
-    except Exception as e:
-        print(f"Failed to delete reminder {schedule_name}: {e!r}")
-
-
 # Implements: F-06
 def get_reservation_item(reservation_id: str) -> dict | None:
     return table.get_item(
@@ -511,11 +435,6 @@ def change_blocker(item: dict) -> str | None:
     if start <= datetime.now(ISRAEL_TZ):
         return "Reservation time has already started"
     return None
-
-
-# Implements: F-06
-def lock_key(restaurant_id: str, date_str: str, slot: str, table_id: str) -> tuple[str, str]:
-    return f"LOCK#{restaurant_id}#{date_str}#{slot}", f"TABLE#{table_id}"
 
 
 # Implements: F-06
