@@ -123,10 +123,10 @@ token = result["AuthenticationResult"]["IdToken"]
 | F-07 | Cognito RBAC (Customers + Managers groups) | ✅ Done & tested | Cognito + API GW |
 | F-08 | Manager dashboard — GET /admin/reservations via DateIndex | ✅ Deployed to dev, tested locally, not yet live-tested | `admin_handler.py` |
 | F-09 | Table & restaurant config management (admin) | ✅ Done | `admin_handler.py` |
-| F-10 | Manager check-in / update / cancel — PATCH /admin/reservations/{id} | ✅ Code done, tested locally, not yet deployed | `admin_handler.py` |
+| F-10 | Manager check-in / update / cancel — PATCH /admin/reservations/{id} | ✅ Deployed to dev, tested locally, not yet live-tested | `admin_handler.py` |
 | F-11 | No-show release (15-min grace period, atomic lock release) | ✅ Done | `admin_handler.py` |
 
-**Next priority:** deploy F-10, then live-test F-06, F-08 and F-10. Deploy with the updated scripts: the booking and admin zips must include `reservation_utils.py`.
+**Next priority:** live-test F-06, F-08 and F-10. Deploy with the updated scripts: the booking and admin zips must include `reservation_utils.py`.
 
 ---
 
