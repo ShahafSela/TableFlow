@@ -3,7 +3,13 @@ import { useServices } from '../../app/useServices'
 import { useResource } from '../../lib/useResource'
 import { slotStarted } from './slotRules'
 
-export function useDayAvailability(date: string, guests: number, slots: string[], excludeReservationId?: string) {
+export function useDayAvailability(
+  date: string,
+  guests: number,
+  slots: string[],
+  excludeReservationId?: string,
+  restaurantId?: string,
+) {
   const { availability } = useServices()
   const day = useResource(
     async () => {
@@ -11,7 +17,7 @@ export function useDayAvailability(date: string, guests: number, slots: string[]
         slots.map(async (slot) => {
           // The API rejects times that already passed, and one rejection would fail the whole day.
           if (slotStarted(date, slot, new Date())) return [slot, false] as const
-          const result = await availability.getAvailability({ date, time: slot, guests, excludeReservationId })
+          const result = await availability.getAvailability({ date, time: slot, guests, excludeReservationId, restaurantId })
           return [slot, result.availableTables.length > 0] as const
         }),
       )

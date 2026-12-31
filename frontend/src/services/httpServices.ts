@@ -9,23 +9,28 @@ import type {
   CreateReservationResult,
   Reservation,
   Restaurant,
+  RestaurantSummary,
   RestaurantTable,
   UpdateReservationInput,
 } from './types'
 
-export function createHttpRestaurantService(client: ApiClient, restaurantId: string): RestaurantService {
+export function createHttpRestaurantService(client: ApiClient, restaurantId: () => string): RestaurantService {
   return {
-    getRestaurant(): Promise<Restaurant> {
-      return client.request<Restaurant>(`/restaurant?${new URLSearchParams({ restaurantId })}`)
+    async listRestaurants(): Promise<RestaurantSummary[]> {
+      const result = await client.request<{ restaurants: RestaurantSummary[] }>('/restaurants')
+      return result.restaurants
+    },
+    getRestaurant(id = restaurantId()): Promise<Restaurant> {
+      return client.request<Restaurant>(`/restaurant?${new URLSearchParams({ restaurantId: id })}`)
     },
   }
 }
 
-export function createHttpAvailabilityService(client: ApiClient, restaurantId: string): AvailabilityService {
+export function createHttpAvailabilityService(client: ApiClient, restaurantId: () => string): AvailabilityService {
   return {
     getAvailability(query: AvailabilityQuery): Promise<AvailabilityResult> {
       const params = new URLSearchParams({
-        restaurantId,
+        restaurantId: query.restaurantId ?? restaurantId(),
         date: query.date,
         time: query.time,
         guests: String(query.guests),
@@ -36,7 +41,7 @@ export function createHttpAvailabilityService(client: ApiClient, restaurantId: s
   }
 }
 
-export function createHttpReservationService(client: ApiClient, restaurantId: string): ReservationService {
+export function createHttpReservationService(client: ApiClient, restaurantId: () => string): ReservationService {
   const byId = (id: string) => `/reservations/${encodeURIComponent(id)}`
 
   return {
@@ -58,7 +63,7 @@ export function createHttpReservationService(client: ApiClient, restaurantId: st
         '/reservations',
         {
           method: 'POST',
-          body: JSON.stringify({ ...input, restaurantId }),
+          body: JSON.stringify({ ...input, restaurantId: restaurantId() }),
         },
         true,
       )
@@ -67,12 +72,12 @@ export function createHttpReservationService(client: ApiClient, restaurantId: st
 }
 
 // Implements: F-08, F-09, F-10, F-11
-export function createHttpAdminService(client: ApiClient, restaurantId: string): AdminService {
+export function createHttpAdminService(client: ApiClient, restaurantId: () => string): AdminService {
   const send = <T>(path: string, method: string, body?: object) =>
-    client.request<T>(path, { method, body: body && JSON.stringify({ ...body, restaurantId }) }, true)
+    client.request<T>(path, { method, body: body && JSON.stringify({ ...body, restaurantId: restaurantId() }) }, true)
 
   async function listTables(): Promise<RestaurantTable[]> {
-    const params = new URLSearchParams({ restaurantId })
+    const params = new URLSearchParams({ restaurantId: restaurantId() })
     const result = await client.request<{ tables: RestaurantTable[] }>(`/admin/tables?${params}`, {}, true)
     return result.tables
   }
@@ -80,7 +85,7 @@ export function createHttpAdminService(client: ApiClient, restaurantId: string):
   return {
     listTables,
     listReservations(query): Promise<AdminReservationsResult> {
-      const params = new URLSearchParams({ restaurantId, from: query.from, to: query.to })
+      const params = new URLSearchParams({ restaurantId: restaurantId(), from: query.from, to: query.to })
       return client.request<AdminReservationsResult>(`/admin/reservations?${params}`, {}, true)
     },
     async createTable(input) {

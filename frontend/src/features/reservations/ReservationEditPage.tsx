@@ -21,7 +21,8 @@ export function ReservationEditPage() {
   const { reservations, restaurant } = useServices()
   const resource = useResource(
     async () => {
-      const [item, profile] = await Promise.all([reservations.getById(id), restaurant.getRestaurant()])
+      const item = await reservations.getById(id)
+      const profile = await restaurant.getRestaurant(item.restaurantId)
       return { item, profile }
     },
     id,
@@ -63,7 +64,7 @@ function EditForm({ item, profile }: { item: Reservation; profile: Restaurant })
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const slots = useMemo(() => generateTimeSlots(profile), [profile])
-  const day = useDayAvailability(date, guests, slots, item.reservationId)
+  const day = useDayAvailability(date, guests, slots, item.reservationId, item.restaurantId)
 
   function stateOf(slot: string): SlotState {
     if (slotStarted(date, slot, now)) return 'past'
@@ -78,7 +79,14 @@ function EditForm({ item, profile }: { item: Reservation; profile: Restaurant })
     setPending(true)
     setError(null)
     try {
-      await withSmallestTable(availability, { date, time, guests, excludeReservationId: item.reservationId }, (tableId) =>
+      const query = {
+        date,
+        time,
+        guests,
+        excludeReservationId: item.reservationId,
+        restaurantId: item.restaurantId,
+      }
+      await withSmallestTable(availability, query, (tableId) =>
         reservations.update(item.reservationId, { date, timeSlot: time, guests, tableId }),
       )
       navigate(`/reservations/${item.reservationId}`, { replace: true })

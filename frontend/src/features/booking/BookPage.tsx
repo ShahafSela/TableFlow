@@ -11,6 +11,7 @@ import { formatShortDate, weekdayShort } from '../../lib/dates'
 import { errorMessage } from '../../lib/errors'
 import { nearbySlots } from '../../lib/nearbySlots'
 import { generateTimeSlots } from '../../lib/slots'
+import { useResource } from '../../lib/useResource'
 import { isValidDate, isValidEmail, isValidGuestCount, isValidPhone, isValidTime } from '../../lib/validation'
 import { ApiError } from '../../services/errors'
 import { slotStarted } from './slotRules'
@@ -32,6 +33,7 @@ export function BookPage() {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [alternatives, setAlternatives] = useState<string[] | null>(null)
+  const profile = useResource(() => restaurant.getRestaurant(), 'restaurant')
 
   if (!isValidDate(date) || !isValidTime(time) || !isValidGuestCount(guests)) {
     return (
@@ -107,6 +109,10 @@ export function BookPage() {
     <main className={pages.narrow}>
       <h1 className={pages.title}>כמעט סיימנו</h1>
       <dl className={pages.facts}>
+        <div>
+          <dt>מסעדה</dt>
+          <dd>{profile.data?.name ?? '\u2026'}</dd>
+        </div>
         <div>
           <dt>תאריך</dt>
           <dd>

@@ -9,7 +9,7 @@
   - Concurrency: Booking creation MUST use `TransactWriteItems` writing both the `LOCK` item (`ConditionExpression: "attribute_not_exists(PK)"`) and the `RES` item atomically.
 - **Authentication & Authorization:** **Amazon Cognito User Pool** with two groups: `Customers` and `Managers`.
 - **API Layer:** **Amazon API Gateway HTTP API (`AWS::ApiGatewayV2::Api`)** with a native Cognito **JWT Authorizer** and built-in CORS.
-  - Public routes: `GET /restaurant`, `GET /availability`.
+  - Public routes: `GET /restaurants`, `GET /restaurant`, `GET /availability`.
   - Authenticated Customer/Manager routes: `POST /reservations`, `GET /reservations/my`, `PUT /reservations/{id}`, `DELETE /reservations/{id}` (enforce `userId == jwt.sub` unless user is in `Managers`).
   - Manager-only routes (`/admin/*`): Enforce `Managers` group membership in `cognito:groups`.
 - **Compute & Async Workflows (Python 3.12 Lambdas):**

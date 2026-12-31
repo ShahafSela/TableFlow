@@ -7,9 +7,9 @@ describe('http services', () => {
     const request = vi.fn().mockResolvedValue({})
     const client = { request } as unknown as ApiClient
 
-    await createHttpRestaurantService(client, 'BSTLV').getRestaurant()
-    await createHttpAvailabilityService(client, 'BSTLV').getAvailability({ date: '2026-12-24', time: '20:00', guests: 2 })
-    await createHttpReservationService(client, 'BSTLV').create({
+    await createHttpRestaurantService(client, () => 'BSTLV').getRestaurant()
+    await createHttpAvailabilityService(client, () => 'BSTLV').getAvailability({ date: '2026-12-24', time: '20:00', guests: 2 })
+    await createHttpReservationService(client, () => 'BSTLV').create({
       customerName: 'Dana',
       phone: '0501234567',
       date: '2026-12-24',
@@ -23,9 +23,24 @@ describe('http services', () => {
     expect(JSON.parse(request.mock.calls[2][1].body)).toMatchObject({ restaurantId: 'BSTLV', tableId: '1' })
   })
 
+  it('lists restaurants and lets a booking override the selected one', async () => {
+    const request = vi.fn().mockResolvedValue({ restaurants: [{ restaurantId: 'BSH', name: 'Haifa' }] })
+    const client = { request } as unknown as ApiClient
+
+    await expect(createHttpRestaurantService(client, () => 'BSTLV').listRestaurants()).resolves.toHaveLength(1)
+    await createHttpRestaurantService(client, () => 'BSTLV').getRestaurant('BSH')
+    await createHttpAvailabilityService(client, () => 'BSTLV').getAvailability({
+      date: '2026-12-24', time: '20:00', guests: 2, restaurantId: 'BSH',
+    })
+
+    expect(request.mock.calls[0][0]).toBe('/restaurants')
+    expect(request.mock.calls[1][0]).toBe('/restaurant?restaurantId=BSH')
+    expect(request.mock.calls[2][0]).toContain('restaurantId=BSH')
+  })
+
   it('reads and changes the signed-in customer reservations with a token', async () => {
     const request = vi.fn().mockResolvedValue({ reservations: [] })
-    const reservations = createHttpReservationService({ request } as unknown as ApiClient, 'BSTLV')
+    const reservations = createHttpReservationService({ request } as unknown as ApiClient, () => 'BSTLV')
 
     await expect(reservations.listMine()).resolves.toEqual([])
     await reservations.getById('abc12345')
@@ -42,7 +57,7 @@ describe('http services', () => {
 
   it('sends every manager request with a token and the restaurant', async () => {
     const request = vi.fn().mockResolvedValue({ tables: [] })
-    const admin = createHttpAdminService({ request } as unknown as ApiClient, 'BSTLV')
+    const admin = createHttpAdminService({ request } as unknown as ApiClient, () => 'BSTLV')
 
     await admin.listTables()
     await admin.listReservations({ from: '2026-12-24', to: '2026-12-30' })
@@ -71,7 +86,7 @@ describe('http services', () => {
     { held: ['1', '3', 'patio'], tableNumber: 3, expected: '4' },
   ])('gives a new table an unused id ($expected)', async ({ held, tableNumber, expected }) => {
     const request = vi.fn().mockResolvedValue({ tables: held.map((tableId) => ({ tableId })) })
-    const admin = createHttpAdminService({ request } as unknown as ApiClient, 'BSTLV')
+    const admin = createHttpAdminService({ request } as unknown as ApiClient, () => 'BSTLV')
 
     const created = await admin.createTable({ tableNumber, minSeats: 2, maxSeats: 4 })
 

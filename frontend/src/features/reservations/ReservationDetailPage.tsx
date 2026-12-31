@@ -10,11 +10,13 @@ import { useResource } from '../../lib/useResource'
 import pages from '../../styles/pages.module.css'
 import { CancelDialog } from './CancelDialog'
 import { isOpen } from './isOpen'
+import { useRestaurantNames } from './useRestaurantNames'
 
 export function ReservationDetailPage() {
   const { id = '' } = useParams()
   const { reservations } = useServices()
   const resource = useResource(() => reservations.getById(id), id)
+  const nameOf = useRestaurantNames()
   const [cancelling, setCancelling] = useState(false)
   const item = resource.data
 
@@ -29,7 +31,9 @@ export function ReservationDetailPage() {
     )
   }
 
+  const restaurantName = nameOf(item.restaurantId)
   const rows: Array<[string, string, boolean?]> = [
+    ...(restaurantName ? [['מסעדה', restaurantName] as [string, string]] : []),
     ['תאריך', formatLongDate(item.date)],
     ['שעה', item.timeSlot, true],
     ['סועדים', partyLabel(item.guests)],

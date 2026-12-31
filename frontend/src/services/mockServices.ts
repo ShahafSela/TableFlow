@@ -23,8 +23,11 @@ async function requireSession(auth: AuthService) {
   return session
 }
 
-export function createMockRestaurantService(store: MockStore): RestaurantService {
+export function createMockRestaurantService(store: MockStore, restaurantId: string): RestaurantService {
   return {
+    async listRestaurants() {
+      return [{ restaurantId, name: store.getRestaurant().name }]
+    },
     async getRestaurant() {
       return store.getRestaurant()
     },

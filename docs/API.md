@@ -3,10 +3,11 @@
 
 * **API type:** Amazon API Gateway **HTTP API (v2)** (`AWS::ApiGatewayV2::Api` in CloudFormation) — not REST API. Chosen for lower latency and ~70% lower cost compared to REST API.
 * **Authorization:** Native **Cognito JWT Authorizer** against the Amazon Cognito User Pool, with built-in **CORS** configuration. JWT claims (`sub`, `email`, `cognito:groups`) are forwarded natively to integrations/Lambdas.
-* **Authentication model (`F-06`, `F-07`):** Both customers and managers register/login via Cognito (groups: `Customers` = default for self-registered users, `Managers` = restaurant staff/administrators). There are no anonymous `manageToken` URLs. Only `GET /restaurant` (`F-01`) and `GET /availability` (`F-02`) are public.
+* **Authentication model (`F-06`, `F-07`):** Both customers and managers register/login via Cognito (groups: `Customers` = default for self-registered users, `Managers` = restaurant staff/administrators). There are no anonymous `manageToken` URLs. Only `GET /restaurants`, `GET /restaurant` (`F-01`) and `GET /availability` (`F-02`) are public.
 
 | Method | Endpoint | Auth | Feature(s) | Description |
 | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/restaurants` | Public | `F-01` | List all restaurants (`restaurantId`, `name`) |
 | `GET` | `/restaurant` | Public | `F-01` | Retrieve restaurant details & operating hours |
 | `GET` | `/availability` | Public | `F-02` | Check available tables (`?date=YYYY-MM-DD&time=HH:MM&guests=N`; optional `excludeReservationId` treats that reservation's table as free, for editing) |
 | `POST` | `/reservations` | Cognito (`Customers` or `Managers`) | `F-03` | Create reservation atomically & schedule reminder; `userId` taken from JWT `sub` claim |
@@ -23,6 +24,6 @@
 
 ### Authorization Notes
 
-* **Public:** only `GET /restaurant` (`F-01`) and `GET /availability` (`F-02`) — visitors can browse hours and available tables before signing in to book.
+* **Public:** only `GET /restaurants`, `GET /restaurant` (`F-01`) and `GET /availability` (`F-02`) — visitors can browse hours and available tables before signing in to book.
 * **Customer self-service (`F-03`, `F-06`):** `POST /reservations`, `GET /reservations/my`, `GET/PUT/DELETE /reservations/{id}` require a valid Cognito JWT (`Customers` or `Managers` group). For single-reservation endpoints, ownership is verified via the JWT `sub` claim (`reservation.userId == jwt.sub`); members of `Managers` may also access them. Other users get `404`. The literal `/reservations/my` route takes precedence over `/reservations/{id}`.
 * **Manager (`F-07`–`F-10`):** all `/admin/*` endpoints require a valid Cognito JWT **and** membership in the `Managers` group (`cognito:groups` claim), enforced by the HTTP API's native Cognito JWT Authorizer.

@@ -1,7 +1,9 @@
 // Implements: F-07, F-08, F-09, F-10 (manager shell and navigation)
 import { Link, NavLink, Outlet } from 'react-router-dom'
+import { RestaurantPicker } from '../../components/RestaurantPicker'
 import { useResource } from '../../lib/useResource'
 import { useAuth } from '../useAuth'
+import { useRestaurantId } from '../useRestaurantId'
 import { useServices } from '../useServices'
 import styles from './ManagerLayout.module.css'
 
@@ -15,7 +17,8 @@ const NAV = [
 export function ManagerLayout() {
   const { session, signOut } = useAuth()
   const { restaurant } = useServices()
-  const profile = useResource(() => restaurant.getRestaurant(), 'restaurant')
+  const restaurantId = useRestaurantId()
+  const profile = useResource(() => restaurant.getRestaurant(), restaurantId)
 
   return (
     <div className={styles.shell}>
@@ -26,6 +29,7 @@ export function ManagerLayout() {
           </Link>
           <p className={styles.venue}>{profile.data?.name ?? '\u00a0'}</p>
         </div>
+        <RestaurantPicker />
         <nav className={styles.nav} aria-label="ניווט ניהול">
           {NAV.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} className={styles.navLink}>
@@ -45,7 +49,7 @@ export function ManagerLayout() {
           </button>
         </div>
       </aside>
-      <div className={styles.main}>
+      <div className={styles.main} key={restaurantId}>
         <Outlet />
       </div>
     </div>

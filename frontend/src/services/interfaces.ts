@@ -11,6 +11,7 @@ import type {
   ManagerReservationAction,
   Reservation,
   Restaurant,
+  RestaurantSummary,
   RestaurantTable,
   SignInInput,
   SignUpInput,
@@ -20,7 +21,9 @@ import type {
 } from './types'
 
 export interface RestaurantService {
-  getRestaurant(): Promise<Restaurant>
+  listRestaurants(): Promise<RestaurantSummary[]>
+  /** Defaults to the selected restaurant. */
+  getRestaurant(restaurantId?: string): Promise<Restaurant>
 }
 
 export interface AvailabilityService {
@@ -55,7 +58,15 @@ export interface AuthService {
   getIdToken(): Promise<string | null>
 }
 
+/** Which restaurant the customer or manager is looking at. */
+export interface RestaurantSelection {
+  get(): string
+  set(restaurantId: string): void
+  subscribe(listener: () => void): () => void
+}
+
 export type AppServices = {
+  selection: RestaurantSelection
   mode: {
     dataMode: 'mock' | 'live'
     authMode: 'mock' | 'cognito'
