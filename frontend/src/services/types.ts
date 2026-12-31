@@ -6,6 +6,11 @@
 
 export type ReservationStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED' | 'NO_SHOW'
 
+export type RestaurantSummary = {
+  restaurantId: string
+  name: string
+}
+
 export type Restaurant = {
   name: string
   openHour: string
@@ -27,6 +32,8 @@ export type AvailabilityQuery = {
   guests: number
   /** When editing: treat the table held by this reservation as free. */
   excludeReservationId?: string
+  /** Defaults to the selected restaurant. */
+  restaurantId?: string
 }
 
 export type AvailabilityResult = {
@@ -60,6 +67,7 @@ export type CreateReservationResult = {
 /** F-06 reservation shape. Records made before F-06 have no createdAt. */
 export type Reservation = {
   reservationId: string
+  restaurantId?: string
   customerName: string
   customerEmail: string
   phone: string

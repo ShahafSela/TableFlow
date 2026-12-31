@@ -16,6 +16,7 @@ import {
   createMockReservationService,
   createMockRestaurantService,
 } from './mockServices'
+import { createRestaurantSelection } from './selection'
 
 export function createServices(config: RuntimeConfig): AppServices {
   if (config.authMode === 'mock' && config.dataMode === 'live') {
@@ -36,8 +37,10 @@ export function createServices(config: RuntimeConfig): AppServices {
 
   if (config.dataMode === 'mock') {
     return {
+      // The mock store holds one restaurant, so there is nothing to remember.
+      selection: { get: () => config.restaurantId, set: () => {}, subscribe: () => () => {} },
       mode: { dataMode: 'mock', authMode: 'mock' },
-      restaurant: createMockRestaurantService(store),
+      restaurant: createMockRestaurantService(store, config.restaurantId),
       availability: createMockAvailabilityService(store),
       reservations: createMockReservationService(store, auth),
       admin: createMockAdminService(store, auth),
@@ -50,12 +53,14 @@ export function createServices(config: RuntimeConfig): AppServices {
   }
 
   const client = createApiClient(config.apiUrl, () => auth.getIdToken())
+  const selection = createRestaurantSelection(config.restaurantId)
   return {
+    selection,
     mode: { dataMode: 'live', authMode: 'cognito' },
-    restaurant: createHttpRestaurantService(client, config.restaurantId),
-    availability: createHttpAvailabilityService(client, config.restaurantId),
-    reservations: createHttpReservationService(client, config.restaurantId),
-    admin: createHttpAdminService(client, config.restaurantId),
+    restaurant: createHttpRestaurantService(client, selection.get),
+    availability: createHttpAvailabilityService(client, selection.get),
+    reservations: createHttpReservationService(client, selection.get),
+    admin: createHttpAdminService(client, selection.get),
     auth,
   }
 }

@@ -1,7 +1,9 @@
 // Implements: F-01, F-02 (restaurant details, availability search, automatic table assignment)
 import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useRestaurantId } from '../../app/useRestaurantId'
 import { useServices } from '../../app/useServices'
+import { RestaurantPicker } from '../../components/RestaurantPicker'
 import { restaurantCopy } from '../../content/restaurant'
 import { addDays, formatLongDate, partyLabel, todayIso } from '../../lib/dates'
 import { generateTimeSlots } from '../../lib/slots'
@@ -13,6 +15,12 @@ import styles from './HomePage.module.css'
 import { PlateArt } from './PlateArt'
 
 export function HomePage() {
+  // Remount on a switch so hours, slots and the chosen time start fresh.
+  const restaurantId = useRestaurantId()
+  return <RestaurantHome key={restaurantId} restaurantId={restaurantId} />
+}
+
+function RestaurantHome({ restaurantId }: { restaurantId: string }) {
   const { restaurant } = useServices()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -32,6 +40,8 @@ export function HomePage() {
   const slots = useMemo(() => (profile.data ? generateTimeSlots(profile.data) : []), [profile.data])
 
   const day = useDayAvailability(date, guests, slots)
+  // The presentation copy describes the original restaurant only.
+  const copy = restaurantId === 'MAIN' ? restaurantCopy : null
 
   function stateOf(slot: string): SlotState {
     if (slotStarted(date, slot, now)) return 'past'
@@ -62,6 +72,7 @@ export function HomePage() {
   if (profile.error && !profile.data) {
     return (
       <main className={styles.page}>
+        <RestaurantPicker />
         <div className={styles.notice} role="alert">
           <p className={styles.noticeTitle}>לא הצלחנו לטעון את פרטי המסעדה</p>
           <p className={styles.noticeBody}>{profile.error}</p>
@@ -80,24 +91,29 @@ export function HomePage() {
     <main className={styles.page}>
       <div className={styles.layout}>
         <section className={styles.about} aria-labelledby="restaurant-name">
+          <RestaurantPicker />
           <PlateArt className={styles.hero} />
           {info ? (
             <>
-              <p className={styles.eyebrow}>
-                {restaurantCopy.cuisine} · {restaurantCopy.city}
-              </p>
+              {copy ? (
+                <p className={styles.eyebrow}>
+                  {copy.cuisine} · {copy.city}
+                </p>
+              ) : null}
               <h1 id="restaurant-name" className={styles.name}>
                 {info.name}
               </h1>
-              <p className={styles.description}>{restaurantCopy.description}</p>
+              {copy ? <p className={styles.description}>{copy.description}</p> : null}
               <dl className={styles.facts}>
-                <div className={styles.fact}>
-                  <dt>
-                    <PinIcon />
-                    <span className={styles.visuallyHidden}>כתובת</span>
-                  </dt>
-                  <dd>{restaurantCopy.address}</dd>
-                </div>
+                {copy ? (
+                  <div className={styles.fact}>
+                    <dt>
+                      <PinIcon />
+                      <span className={styles.visuallyHidden}>כתובת</span>
+                    </dt>
+                    <dd>{copy.address}</dd>
+                  </div>
+                ) : null}
                 <div className={styles.fact}>
                   <dt>
                     <ClockIcon />

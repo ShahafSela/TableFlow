@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 import boto3
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 from datetime import timedelta
 
@@ -46,6 +46,25 @@ def _response(status_code: int, body: dict):
 
 def normalize_restaurant_id(raw_id: str | None) -> str:
     return (raw_id).strip().upper()
+
+# Implements: F-01
+def list_restaurants():
+    # There are only a few restaurants and no index over them, so filter a scan.
+    query = {"FilterExpression": Attr("SK").eq("CONFIG") & Attr("PK").begins_with("RESTAURANT#")}
+    items = []
+    while True:
+        page = table.scan(**query)
+        items += page.get("Items", [])
+        if "LastEvaluatedKey" not in page:
+            break
+        query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+    restaurants = [
+        {"restaurantId": item["PK"].removeprefix("RESTAURANT#"), "name": item.get("name", "")}
+        for item in items
+    ]
+    return _response(200, {"restaurants": sorted(restaurants, key=lambda r: r["name"])})
+
 
 # Implements: F-01
 def get_restaurant(query_params: dict):
@@ -679,6 +698,8 @@ def lambda_handler(event, context):
 
     if method == "OPTIONS":
         return _response(200, {"message": "OK"})
+    if method == "GET" and path == "/restaurants":
+        return list_restaurants()
     if method == "GET" and path == "/restaurant":
         return get_restaurant(event.get("queryStringParameters"))
     if method == "GET" and path == "/availability":

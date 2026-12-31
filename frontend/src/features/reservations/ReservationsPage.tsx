@@ -11,12 +11,14 @@ import type { Reservation } from '../../services/types'
 import pages from '../../styles/pages.module.css'
 import { CancelDialog } from './CancelDialog'
 import { isOpen } from './isOpen'
+import { useRestaurantNames } from './useRestaurantNames'
 
 const when = (item: Reservation) => `${item.date}${item.timeSlot}`
 
 export function ReservationsPage() {
   const { reservations } = useServices()
   const resource = useResource(() => reservations.listMine(), 'mine')
+  const nameOf = useRestaurantNames()
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
   const items = resource.data
   const today = todayIso()
@@ -26,6 +28,7 @@ export function ReservationsPage() {
 
   const details = (item: Reservation) => (
     <>
+      {nameOf(item.restaurantId) ? `${nameOf(item.restaurantId)} · ` : null}
       <bdi className={pages.num}>{item.timeSlot}</bdi> · {partyLabel(item.guests)}
     </>
   )
