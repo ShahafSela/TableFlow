@@ -7,7 +7,7 @@
 
 | Method | Endpoint | Auth | Feature(s) | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/restaurants` | Public | `F-01` | List all restaurants (`restaurantId`, `name`) |
+| `GET` | `/restaurants` | Public | `F-01` | List all restaurants (`restaurantId`, `name`, `openHour`, `closeHour`) |
 | `GET` | `/restaurant` | Public | `F-01` | Retrieve restaurant details & operating hours |
 | `GET` | `/availability` | Public | `F-02` | Check available tables (`?date=YYYY-MM-DD&time=HH:MM&guests=N`; leave out `time` to get `openTimes`, every free start time that day in 15-minute steps; optional `excludeReservationId` treats that reservation's table as free, for editing) |
 | `POST` | `/reservations` | Cognito (`Customers` or `Managers`) | `F-03` | Create reservation atomically & schedule reminder; `userId` taken from JWT `sub` claim |

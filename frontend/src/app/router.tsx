@@ -11,7 +11,8 @@ import { ConfirmedPage } from '../features/booking/ConfirmedPage'
 import { ReservationDetailPage } from '../features/reservations/ReservationDetailPage'
 import { ReservationEditPage } from '../features/reservations/ReservationEditPage'
 import { ReservationsPage } from '../features/reservations/ReservationsPage'
-import { HomePage } from '../features/restaurant/HomePage'
+import { RestaurantPage } from '../features/restaurant/RestaurantPage'
+import { RestaurantsPage } from '../features/restaurant/RestaurantsPage'
 import { ForbiddenPage, NotFoundPage } from '../features/system/SystemPages'
 import { ManagerRoute, ProtectedRoute } from './guards'
 import { AuthLayout } from './layouts/AuthLayout'
@@ -26,7 +27,15 @@ export function AppRouter() {
           path="/"
           element={
             <ProtectedRoute>
-              <HomePage />
+              <RestaurantsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/restaurants/:restaurantId"
+          element={
+            <ProtectedRoute>
+              <RestaurantPage />
             </ProtectedRoute>
           }
         />

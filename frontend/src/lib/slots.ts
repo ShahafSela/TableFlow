@@ -24,7 +24,10 @@ function formatMinutes(total: number): string {
 /** Customers can start on any quarter hour; the API locks tables in blocks of the same size. */
 export const BOOKING_STEP_MINUTES = 15
 
-/** Start times whose seating ends by closing, on quarter hours. */
+/** The API refuses later starts: LAST_BOOKING_MINUTES in backend/reservation_utils.py. */
+export const LAST_BOOKING_MINUTES = 30
+
+/** Start times on quarter hours, up to half an hour before closing. */
 export function generateTimeSlots(config: SlotConfig, step = BOOKING_STEP_MINUTES): string[] {
   const open = Math.ceil(parseMinutes(config.openHour) / BOOKING_STEP_MINUTES) * BOOKING_STEP_MINUTES
   const close = parseMinutes(config.closeHour)
@@ -35,7 +38,7 @@ export function generateTimeSlots(config: SlotConfig, step = BOOKING_STEP_MINUTE
   }
 
   const slots: string[] = []
-  for (let start = open; start + duration <= close; start += step) {
+  for (let start = open; start + LAST_BOOKING_MINUTES <= close; start += step) {
     slots.push(formatMinutes(start))
   }
   return slots
@@ -43,4 +46,9 @@ export function generateTimeSlots(config: SlotConfig, step = BOOKING_STEP_MINUTE
 
 export function isValidBookingSlot(time: string, config: SlotConfig): boolean {
   return generateTimeSlots(config).includes(time)
+}
+
+/** True when closing time cuts the seating short. */
+export function endsAtClosing(time: string, config: SlotConfig): boolean {
+  return parseMinutes(time) + config.slotDurationMinutes > parseMinutes(config.closeHour)
 }

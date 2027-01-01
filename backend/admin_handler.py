@@ -320,7 +320,6 @@ def edit_as_manager(item: dict, body: dict):
             time_slot,
             config.get("openHour", "12:00"),
             config.get("closeHour", "23:00"),
-            duration_minutes,
         )
         if error_msg:
             return _response(400, {"message": error_msg})

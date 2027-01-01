@@ -1,4 +1,4 @@
-import { createMockStore } from '../mocks/store'
+import { createMockStores } from '../mocks/store'
 import { createApiClient } from './apiClient'
 import { createCognitoAuthService } from './auth/cognitoAuthService'
 import { createMockAuthService } from './auth/mockAuthService'
@@ -25,7 +25,6 @@ export function createServices(config: RuntimeConfig): AppServices {
     )
   }
 
-  const store = createMockStore(import.meta.env.MODE !== 'test')
   const auth =
     config.authMode === 'cognito'
       ? createCognitoAuthService({
@@ -35,15 +34,16 @@ export function createServices(config: RuntimeConfig): AppServices {
         })
       : createMockAuthService()
 
+  const selection = createRestaurantSelection(config.restaurantId)
   if (config.dataMode === 'mock') {
+    const stores = createMockStores(import.meta.env.MODE !== 'test', selection.get)
     return {
-      // The mock store holds one restaurant, so there is nothing to remember.
-      selection: { get: () => config.restaurantId, set: () => {}, subscribe: () => () => {} },
+      selection,
       mode: { dataMode: 'mock', authMode: 'mock' },
-      restaurant: createMockRestaurantService(store, config.restaurantId),
-      availability: createMockAvailabilityService(store),
-      reservations: createMockReservationService(store, auth),
-      admin: createMockAdminService(store, auth),
+      restaurant: createMockRestaurantService(stores),
+      availability: createMockAvailabilityService(stores),
+      reservations: createMockReservationService(stores, auth),
+      admin: createMockAdminService(stores, auth),
       auth,
     }
   }
@@ -53,7 +53,6 @@ export function createServices(config: RuntimeConfig): AppServices {
   }
 
   const client = createApiClient(config.apiUrl, () => auth.getIdToken())
-  const selection = createRestaurantSelection(config.restaurantId)
   return {
     selection,
     mode: { dataMode: 'live', authMode: 'cognito' },

@@ -79,7 +79,7 @@ export function ReservationsPage() {
                     {item.status === 'CANCELLED' || item.status === 'NO_SHOW' ? (
                       <StatusBadge status={item.status} />
                     ) : (
-                      <ButtonLink to={`/?guests=${item.guests}`} variant="secondary" small>
+                      <ButtonLink to={item.restaurantId ? `/restaurants/${encodeURIComponent(item.restaurantId)}?guests=${item.guests}` : '/'} variant="secondary" small>
                         להזמין שוב
                       </ButtonLink>
                     )}

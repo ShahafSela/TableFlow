@@ -63,6 +63,25 @@ describe('createServices', () => {
     expect(afterDeactivate.availableTables.map((table) => table.tableId)).not.toContain(tableId)
   })
 
+  it('keeps the bookings of each demo restaurant apart', async () => {
+    const services = createServices(resolveRuntimeConfig({}))
+    await services.auth.signIn({ email: 'customer@tableflow.local', password: 'Password1' })
+    const names = (await services.restaurant.listRestaurants()).map((item) => item.name)
+    expect(names).toEqual(['Burger Saloon Haifa', 'Burger Saloon Tel Aviv', 'Cafe Lin'])
+
+    const slot = { date: '2026-12-21', guests: 2 }
+    const booked = await services.reservations.create({
+      ...slot, restaurantId: 'BSH', timeSlot: '18:00', customerName: 'Ada', phone: '0501234567', tableId: '1',
+    })
+    const freeAt = async (restaurantId: string) =>
+      (await services.availability.getAvailability({ ...slot, time: '18:00', restaurantId })).availableTables.map((table) => table.tableId)
+
+    expect(await freeAt('BSH')).not.toContain('1')
+    expect(await freeAt('MAIN')).toContain('1')
+    expect(await services.reservations.getById(booked.reservationId)).toMatchObject({ restaurantId: 'BSH' })
+    await expect(services.restaurant.getRestaurant('NOPE')).rejects.toMatchObject({ status: 404 })
+  })
+
   it('requires a selected tableId when creating a reservation', async () => {
     const services = createServices(resolveRuntimeConfig({}))
     await services.auth.signIn({

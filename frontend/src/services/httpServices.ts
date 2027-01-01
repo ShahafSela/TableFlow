@@ -72,7 +72,7 @@ export function createHttpReservationService(client: ApiClient, restaurantId: ()
         '/reservations',
         {
           method: 'POST',
-          body: JSON.stringify({ ...input, restaurantId: restaurantId() }),
+          body: JSON.stringify({ ...input, restaurantId: input.restaurantId ?? restaurantId() }),
         },
         true,
       )
