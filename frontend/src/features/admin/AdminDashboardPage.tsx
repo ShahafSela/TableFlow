@@ -125,7 +125,8 @@ export function AdminDashboardPage() {
   const reservations = raw.map((item) =>
     overrides[item.reservationId] ? { ...item, status: overrides[item.reservationId] } : item,
   )
-  const slots = generateTimeSlots(profile)
+  // One column per seating keeps the map readable; other start times are added below.
+  const slots = generateTimeSlots(profile, profile.slotDurationMinutes)
   const activeTables = tables
     .filter((table) => table.isActive)
     .sort((a, b) => a.tableNumber - b.tableNumber)
@@ -165,6 +166,12 @@ export function AdminDashboardPage() {
 
   const cell = (tableId: string, slot: string) =>
     live.find((item) => item.tableId === tableId && item.timeSlot === slot)
+  /** A booking that started before this column and is still seated. */
+  const seated = (tableId: string, slot: string) =>
+    live.find((item) => {
+      const elapsed = slotMinutes(slot) - slotMinutes(item.timeSlot)
+      return item.tableId === tableId && elapsed > 0 && elapsed < profile.slotDurationMinutes
+    })
 
   return (
     <main className={styles.page}>
@@ -269,6 +276,7 @@ export function AdminDashboardPage() {
                   </th>
                   {times.map((slot) => {
                     const booking = cell(table.tableId, slot)
+                    const ongoing = booking ? undefined : seated(table.tableId, slot)
                     return (
                       <td key={slot} className={slot === currentSlot ? styles.nowCol : undefined}>
                         {booking ? (
@@ -279,6 +287,14 @@ export function AdminDashboardPage() {
                           >
                             <span className={styles.bookingName}>{booking.customerName}</span>
                             <span className={styles.bookingGuests}>{booking.guests}</span>
+                          </div>
+                        ) : ongoing ? (
+                          <div
+                            className={styles.booking}
+                            data-tone={ongoing.status === 'CHECKED_IN' ? 'arrived' : 'booked'}
+                            title={`${ongoing.customerName} · מ־${ongoing.timeSlot}`}
+                          >
+                            <span className={styles.bookingName}>המשך</span>
                           </div>
                         ) : (
                           <div className={styles.free} aria-label="פנוי" />

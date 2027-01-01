@@ -13,7 +13,8 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
 
   if (!session) {
     const next = `${location.pathname}${location.search}`
-    return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />
+    // From the plain home page, let the login screen pick the landing page by role.
+    return <Navigate to={next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`} replace />
   }
 
   return children

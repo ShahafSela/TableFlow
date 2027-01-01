@@ -22,7 +22,14 @@ export function AppRouter() {
   return (
     <Routes>
       <Route element={<CustomerLayout />}>
-        <Route path="/" element={<HomePage />} />
+        <Route
+          path="/"
+          element={
+            <ProtectedRoute>
+              <HomePage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/book"
           element={

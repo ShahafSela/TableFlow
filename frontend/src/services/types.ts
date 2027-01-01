@@ -36,6 +36,8 @@ export type AvailabilityQuery = {
   restaurantId?: string
 }
 
+export type DayAvailabilityQuery = Omit<AvailabilityQuery, 'time'>
+
 export type AvailabilityResult = {
   date: string
   time: string

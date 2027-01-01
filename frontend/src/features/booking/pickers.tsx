@@ -89,7 +89,7 @@ export function SlotGrid({
       </div>
       {slots.length === 0 ? (
         <div className={styles.slots} aria-hidden="true">
-          {Array.from({ length: 6 }, (_, index) => (
+          {Array.from({ length: 8 }, (_, index) => (
             <span key={index} className={`${styles.slot} ${styles.slotSkeleton}`} />
           ))}
         </div>

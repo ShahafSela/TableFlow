@@ -58,7 +58,7 @@ export function buildDemoReservations(
 ): Reservation[] {
   const today = todayIso()
   const first = startOfWeek(today)
-  const slots = generateTimeSlots(restaurant)
+  const slots = generateTimeSlots(restaurant, restaurant.slotDurationMinutes)
   const active = tables.filter((table) => table.isActive)
   const reservations: Reservation[] = []
   let serial = 1

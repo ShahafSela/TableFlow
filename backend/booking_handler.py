@@ -171,18 +171,55 @@ def reservation_locks(reservation_id: str | None, restaurant_id: str, date_str: 
 
 
 # Implements: F-02, F-06
+def find_open_times(
+    restaurant_id: str,
+    date_str: str,
+    matching_tables: list[dict],
+    open_hour: str,
+    close_hour: str,
+    duration_minutes: int,
+    own_locks: frozenset = frozenset(),
+) -> list[str]:
+    """Every start time on the date, in 15-minute steps, with at least one free table."""
+    starts = [
+        slot
+        for slot in get_interval_slots("00:00", duration_minutes=24 * 60)
+        if not validate_booking_time(date_str, slot, open_hour, close_hour, duration_minutes)
+    ]
+    if not starts or not matching_tables:
+        return []
+
+    blocks = {slot: get_interval_slots(slot, duration_minutes=duration_minutes) for slot in starts}
+    # Neighbouring start times share blocks, so each block is read once
+    locked = {}
+    for block in sorted({b for slot_blocks in blocks.values() for b in slot_blocks}):
+        locks_res = table.query(
+            KeyConditionExpression=Key("PK").eq(f"LOCK#{restaurant_id}#{date_str}#{block}")
+        )
+        locked[block] = {i["SK"] for i in locks_res.get("Items", []) if (block, i["SK"]) not in own_locks}
+
+    return [
+        slot
+        for slot in starts
+        if any(all(t["SK"] not in locked[b] for b in blocks[slot]) for t in matching_tables)
+    ]
+
+
+# Implements: F-02, F-06
 def get_availability(query_params: dict):
     restaurant_id = normalize_restaurant_id((query_params or {}).get("restaurantId"))
     date_str = (query_params or {}).get("date")
     time_str = (query_params or {}).get("time")
     guests_raw = (query_params or {}).get("guests")
 
-    if not date_str or not time_str or not guests_raw:
-        return _response(400, {"message": "Missing required query parameters: date, time, guests"})
+    # Without a time, the response lists every open time on the date
+    if not date_str or not guests_raw:
+        return _response(400, {"message": "Missing required query parameters: date, guests"})
 
     try:
         datetime.strptime(date_str, "%Y-%m-%d")
-        datetime.strptime(time_str, "%H:%M")
+        if time_str:
+            datetime.strptime(time_str, "%H:%M")
         guests = int(guests_raw)
         if guests <= 0:
             raise ValueError()
@@ -197,15 +234,16 @@ def get_availability(query_params: dict):
         return _response(404, {"message": f"Restaurant '{restaurant_id}' not found"})
 
     duration_minutes = int(config.get("slotDurationMinutes", 90))
-    error_msg = validate_booking_time(
-        date_str,
-        time_str,
-        config.get("openHour", "12:00"),
-        config.get("closeHour", "23:00"),
-        duration_minutes,
-    )
-    if error_msg:
-        return _response(400, {"message": error_msg})
+    if time_str:
+        error_msg = validate_booking_time(
+            date_str,
+            time_str,
+            config.get("openHour", "12:00"),
+            config.get("closeHour", "23:00"),
+            duration_minutes,
+        )
+        if error_msg:
+            return _response(400, {"message": error_msg})
 
     # 2. Fetch all active tables for this restaurant matching guest count
     tables_res = table.query(
@@ -217,12 +255,27 @@ def get_availability(query_params: dict):
         and int(t.get("minSeats", 0)) <= guests <= int(t.get("maxSeats", 0))
     ]
 
-    # 3. Check locks across all 6 slots (scoped to this restaurantId!)
-    requested_slots = get_interval_slots(time_str, duration_minutes=duration_minutes, step_minutes=15)
-    locked_table_sks = set()
     own_locks = reservation_locks(
         (query_params or {}).get("excludeReservationId"), restaurant_id, date_str
     )
+    if not time_str:
+        open_times = find_open_times(
+            restaurant_id,
+            date_str,
+            matching_tables,
+            config.get("openHour", "12:00"),
+            config.get("closeHour", "23:00"),
+            duration_minutes,
+            own_locks,
+        )
+        return _response(
+            200,
+            {"restaurantId": restaurant_id, "date": date_str, "guests": guests, "openTimes": open_times},
+        )
+
+    # 3. Check locks across all 6 slots (scoped to this restaurantId!)
+    requested_slots = get_interval_slots(time_str, duration_minutes=duration_minutes, step_minutes=15)
+    locked_table_sks = set()
 
     for slot in requested_slots:
         locks_res = table.query(

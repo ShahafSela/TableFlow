@@ -2,12 +2,12 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { renderApp } from '../../test/renderApp'
+import { renderSignedIn } from '../../test/renderApp'
 
 describe('HomePage booking', () => {
   it('enables the CTA once a time is chosen, with no table selection', async () => {
     const user = userEvent.setup()
-    renderApp('/')
+    await renderSignedIn('/')
 
     await screen.findByRole('heading', { name: 'Cafe Lin' })
     const cta = screen.getByRole('button', { name: 'בחרו שעה' })

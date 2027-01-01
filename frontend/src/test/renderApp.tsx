@@ -6,8 +6,7 @@ import { ServicesProvider } from '../app/ServicesContext'
 import { resolveRuntimeConfig } from '../services/config'
 import { createServices } from '../services/createServices'
 
-export function renderApp(path = '/') {
-  const services = createServices(resolveRuntimeConfig({}))
+export function renderApp(path = '/', services = createServices(resolveRuntimeConfig({}))) {
   return render(
     <ServicesProvider services={services}>
       <AuthProvider>
@@ -17,4 +16,10 @@ export function renderApp(path = '/') {
       </AuthProvider>
     </ServicesProvider>,
   )
+}
+
+export async function renderSignedIn(path = '/', email = 'customer@tableflow.local') {
+  const services = createServices(resolveRuntimeConfig({}))
+  await services.auth.signIn({ email, password: 'Password1' })
+  return renderApp(path, services)
 }

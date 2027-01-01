@@ -21,7 +21,7 @@ const MAX_ATTEMPTS = 3
  * when nothing is left.
  */
 export async function withSmallestTable<T>(
-  availability: AvailabilityService,
+  availability: Pick<AvailabilityService, 'getAvailability'>,
   query: AvailabilityQuery,
   book: (tableId: string) => Promise<T>,
 ): Promise<T> {

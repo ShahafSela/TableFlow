@@ -21,17 +21,21 @@ function formatMinutes(total: number): string {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
 }
 
-export function generateTimeSlots(config: SlotConfig): string[] {
-  const open = parseMinutes(config.openHour)
+/** Customers can start on any quarter hour; the API locks tables in blocks of the same size. */
+export const BOOKING_STEP_MINUTES = 15
+
+/** Start times whose seating ends by closing, on quarter hours. */
+export function generateTimeSlots(config: SlotConfig, step = BOOKING_STEP_MINUTES): string[] {
+  const open = Math.ceil(parseMinutes(config.openHour) / BOOKING_STEP_MINUTES) * BOOKING_STEP_MINUTES
   const close = parseMinutes(config.closeHour)
   const duration = config.slotDurationMinutes
 
-  if (duration <= 0) {
+  if (duration <= 0 || step <= 0) {
     return []
   }
 
   const slots: string[] = []
-  for (let start = open; start + duration <= close; start += duration) {
+  for (let start = open; start + duration <= close; start += step) {
     slots.push(formatMinutes(start))
   }
   return slots
