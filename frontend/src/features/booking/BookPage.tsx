@@ -10,11 +10,9 @@ import { withSmallestTable } from '../../lib/assignTable'
 import { formatShortDate, weekdayShort } from '../../lib/dates'
 import { errorMessage } from '../../lib/errors'
 import { nearbySlots } from '../../lib/nearbySlots'
-import { generateTimeSlots } from '../../lib/slots'
 import { useResource } from '../../lib/useResource'
 import { isValidDate, isValidEmail, isValidGuestCount, isValidPhone, isValidTime } from '../../lib/validation'
 import { ApiError } from '../../services/errors'
-import { slotStarted } from './slotRules'
 import pages from '../../styles/pages.module.css'
 
 export function BookPage() {
@@ -52,20 +50,7 @@ export function BookPage() {
   const emailError = touched && email && !isValidEmail(email) ? 'כתובת אימייל לא תקינה' : undefined
 
   async function findAlternatives() {
-    const requested = await availability.getAvailability({ date, time, guests })
-    if (requested.alternatives?.length) {
-      return requested.alternatives.map((item) => item.timeSlot).sort()
-    }
-    const slots = generateTimeSlots(await restaurant.getRestaurant())
-    const checked = await Promise.all(
-      nearbySlots(slots, time)
-        .filter((slot) => !slotStarted(date, slot, new Date()))
-        .map(async (slot) => {
-        const result = await availability.getAvailability({ date, time: slot, guests })
-        return result.availableTables.length > 0 ? slot : null
-      }),
-    )
-    return checked.filter((slot): slot is string => slot !== null)
+    return nearbySlots(await availability.getOpenTimes({ date, guests }), time)
   }
 
   async function onSubmit(event: FormEvent) {

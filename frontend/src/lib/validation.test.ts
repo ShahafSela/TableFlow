@@ -21,7 +21,7 @@ describe('validation', () => {
 
 describe('nearbySlots', () => {
   it('returns adjacent slots around the selected time', () => {
-    expect(nearbySlots(['12:00', '13:30', '15:00', '16:30'], '13:30', 1)).toEqual([
+    expect(nearbySlots(['12:00', '13:30', '15:00', '16:30'], '13:30', 2)).toEqual([
       '12:00',
       '15:00',
     ])

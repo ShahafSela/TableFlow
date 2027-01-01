@@ -7,6 +7,7 @@ import type {
   AvailabilityResult,
   CreateReservationInput,
   CreateReservationResult,
+  DayAvailabilityQuery,
   Reservation,
   Restaurant,
   RestaurantSummary,
@@ -27,16 +28,24 @@ export function createHttpRestaurantService(client: ApiClient, restaurantId: () 
 }
 
 export function createHttpAvailabilityService(client: ApiClient, restaurantId: () => string): AvailabilityService {
+  const path = (query: DayAvailabilityQuery & { time?: string }) => {
+    const params = new URLSearchParams({
+      restaurantId: query.restaurantId ?? restaurantId(),
+      date: query.date,
+      guests: String(query.guests),
+    })
+    if (query.time) params.set('time', query.time)
+    if (query.excludeReservationId) params.set('excludeReservationId', query.excludeReservationId)
+    return `/availability?${params}`
+  }
+
   return {
     getAvailability(query: AvailabilityQuery): Promise<AvailabilityResult> {
-      const params = new URLSearchParams({
-        restaurantId: query.restaurantId ?? restaurantId(),
-        date: query.date,
-        time: query.time,
-        guests: String(query.guests),
-      })
-      if (query.excludeReservationId) params.set('excludeReservationId', query.excludeReservationId)
-      return client.request<AvailabilityResult>(`/availability?${params.toString()}`)
+      return client.request<AvailabilityResult>(path(query))
+    },
+    async getOpenTimes({ date, guests, excludeReservationId, restaurantId: id }: DayAvailabilityQuery): Promise<string[]> {
+      const query = { date, guests, excludeReservationId, restaurantId: id }
+      return (await client.request<{ openTimes: string[] }>(path(query))).openTimes
     },
   }
 }

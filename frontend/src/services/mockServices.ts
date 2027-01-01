@@ -1,6 +1,8 @@
 // Implements: F-01, F-02, F-03, F-06, F-08, F-09, F-10 (mock services)
 import { addDays, slotMinutes } from '../lib/dates'
 import { isLive } from '../lib/noShow'
+import { generateTimeSlots } from '../lib/slots'
+import { slotStarted } from '../features/booking/slotRules'
 import { ApiError } from './errors'
 import type {
   AdminService,
@@ -38,6 +40,13 @@ export function createMockAvailabilityService(store: MockStore): AvailabilitySer
   return {
     async getAvailability(query) {
       return store.getAvailability(query)
+    },
+    async getOpenTimes(query) {
+      return generateTimeSlots(store.getRestaurant()).filter(
+        (time) =>
+          !slotStarted(query.date, time, new Date()) &&
+          store.getAvailability({ ...query, time }).availableTables.length > 0,
+      )
     },
   }
 }

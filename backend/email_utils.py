@@ -33,7 +33,7 @@ def restaurant_name(table, restaurant_id: str) -> str:
 def reservation_details(reservation: dict, name: str) -> str:
     frontend_url = os.environ.get("FRONTEND_URL", "").rstrip("/")
     manage_line = (
-        f"View or manage your reservation: {frontend_url}/my-reservations"
+        f"View or manage your reservation: {frontend_url}/reservations"
         if frontend_url
         else "Sign in to TableFlow to view or manage your reservations."
     )

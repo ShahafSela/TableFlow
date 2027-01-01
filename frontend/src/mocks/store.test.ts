@@ -50,6 +50,16 @@ describe('createMockStore', () => {
     expect(after.availableTables.map((table) => table.tableId)).not.toContain(tableId)
   })
 
+  it('holds a table for the whole seating, not only its start time', () => {
+    const booking = { userId: 'user-1', customerName: 'Ada', phone: '0501234567', date: '2026-12-21', guests: 2, tableId: '1' }
+    store.createReservation({ ...booking, timeSlot: '18:00' })
+
+    expect(() => store.createReservation({ ...booking, timeSlot: '18:15' })).toThrow('already booked')
+    expect(() => store.createReservation({ ...booking, timeSlot: '16:45' })).toThrow('already booked')
+    expect(store.createReservation({ ...booking, timeSlot: '16:30' }).status).toBe('CONFIRMED')
+    expect(store.createReservation({ ...booking, timeSlot: '19:30' }).status).toBe('CONFIRMED')
+  })
+
   it('returns a cancelled table to availability', () => {
     const tableId = store.getAvailability({
       date: '2026-12-21',

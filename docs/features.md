@@ -66,6 +66,7 @@ Shared by both `booking_handler.py` and `admin_handler.py`. Exports:
     "alternatives": [{ "timeSlot": "19:45", "availableTables": [...] }]
   }
   ```
+- **Whole day:** leave out `time` to get `{ "openTimes": ["12:00", "12:15", ...] }`, every start time in 15-minute steps with a table free for the full seating (`find_open_times`). The booking and edit screens use this, so a day costs one request.
 - **Frontend note:** show `alternatives` as clickable suggestions when `availableTables` is empty. Pass `excludeReservationId` when rendering the edit form for an existing reservation.
 
 ---

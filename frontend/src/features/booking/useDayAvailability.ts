@@ -13,15 +13,11 @@ export function useDayAvailability(
   const { availability } = useServices()
   const day = useResource(
     async () => {
-      const entries = await Promise.all(
-        slots.map(async (slot) => {
-          // The API rejects times that already passed, and one rejection would fail the whole day.
-          if (slotStarted(date, slot, new Date())) return [slot, false] as const
-          const result = await availability.getAvailability({ date, time: slot, guests, excludeReservationId, restaurantId })
-          return [slot, result.availableTables.length > 0] as const
-        }),
-      )
-      return { key: `${date}|${guests}`, open: Object.fromEntries(entries) as Record<string, boolean> }
+      // One request for the whole day: one per slot would exceed the API's concurrency limit.
+      const upcoming = slots.some((slot) => !slotStarted(date, slot, new Date()))
+      const times = upcoming ? await availability.getOpenTimes({ date, guests, excludeReservationId, restaurantId }) : []
+      const open: Record<string, boolean> = Object.fromEntries(slots.map((slot) => [slot, times.includes(slot)]))
+      return { key: `${date}|${guests}`, open }
     },
     `${date}|${guests}|${slots.join(',')}`,
   )

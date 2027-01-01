@@ -8,6 +8,7 @@ import type {
   CreateReservationInput,
   CreateReservationResult,
   CreateTableInput,
+  DayAvailabilityQuery,
   ManagerReservationAction,
   Reservation,
   Restaurant,
@@ -28,6 +29,8 @@ export interface RestaurantService {
 
 export interface AvailabilityService {
   getAvailability(query: AvailabilityQuery): Promise<AvailabilityResult>
+  /** Every start time on the date that still has a table for the party. */
+  getOpenTimes(query: DayAvailabilityQuery): Promise<string[]>
 }
 
 export interface ReservationService {

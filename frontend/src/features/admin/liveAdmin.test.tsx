@@ -70,6 +70,8 @@ describe('manager screens in live mode', () => {
     const map = within(await screen.findByRole('table'))
     expect(map.getByRole('columnheader', { name: /20:15/ })).toBeInTheDocument()
     expect(map.getByText('נועה')).toBeInTheDocument()
+    // Seated 20:15-21:45, so the 21:00 column is taken too
+    expect(map.getByText('המשך')).toBeInTheDocument()
     expect(screen.getByText(/שולחן 7/)).toBeInTheDocument()
     expect(screen.getByText('תפוסה היום').parentElement).toHaveTextContent('37%')
     expect(screen.queryByText(/נתוני הדגמה/)).not.toBeInTheDocument()

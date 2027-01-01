@@ -51,7 +51,7 @@ export function LoginPage() {
   return (
     <main className={pages.narrow}>
       <h1 className={pages.title}>כניסה</h1>
-      <p className={pages.lead}>{next?.startsWith('/book') ? 'נשאר רק להתחבר כדי לשמור את השולחן.' : 'לניהול ההזמנות שלכם.'}</p>
+      <p className={pages.lead}>{next?.startsWith('/book') ? 'נשאר רק להתחבר כדי לשמור את השולחן.' : 'התחברו כדי להזמין שולחן ולנהל את ההזמנות שלכם.'}</p>
       {verified ? <Banner tone="info">האימייל אומת. אפשר להתחבר.</Banner> : null}
       {error ? <Banner>{error}</Banner> : null}
       <form className={pages.form} onSubmit={onSubmit} noValidate>

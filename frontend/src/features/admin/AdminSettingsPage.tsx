@@ -80,7 +80,7 @@ function SettingsForm({ initial }: { initial: Restaurant }) {
       <TextField
         label="משך ישיבה בדקות"
         inputMode="numeric"
-        hint="שינוי המשך משנה את שעות ההזמנה. הזמנות קיימות לא זזות."
+        hint="השולחן נשמר ללקוח למשך הזמן הזה. הזמנות קיימות לא זזות."
         value={duration}
         onChange={(e) => edit(setDuration)(e.target.value)}
       />
