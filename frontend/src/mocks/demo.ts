@@ -54,6 +54,7 @@ function slotHasStarted(date: string, slot: string, now: Date): boolean {
 export function buildDemoReservations(
   restaurant: Restaurant,
   tables: RestaurantTable[],
+  restaurantId = 'MAIN',
   now = new Date(),
 ): Reservation[] {
   const today = todayIso()
@@ -65,7 +66,7 @@ export function buildDemoReservations(
 
   for (let offset = 0; offset < 14; offset += 1) {
     const date = addDays(first, offset)
-    const random = seededRandom(date)
+    const random = seededRandom(`${restaurantId}|${date}`)
     const load = WEEKDAY_LOAD[parseIsoDate(date).getDay()]
 
     slots.forEach((slot, slotIndex) => {
@@ -88,6 +89,7 @@ export function buildDemoReservations(
         serial += 1
         reservations.push({
           reservationId: id,
+          restaurantId,
           userId: `demo-guest-${Math.floor(random() * 400)}`,
           customerName: name,
           customerEmail: '',

@@ -12,3 +12,16 @@ export const restaurantCopy = {
     'מטבח פתוח, תנור עצים ותפריט שמשתנה לפי מה שמגיע מהשוק. רשימת יין קצרה ובעיקר מקומית.',
   maxOnlineGuests: 8,
 }
+
+export type RestaurantArt = 'plate' | 'burger'
+
+/** Card copy by restaurant ID. A restaurant without an entry still gets a card with its name. */
+const cardCopy: Record<string, { tagline: string; art: RestaurantArt }> = {
+  MAIN: { tagline: `${restaurantCopy.cuisine} · ${restaurantCopy.city}`, art: 'plate' },
+  BSTLV: { tagline: 'המבורגרים · תל אביב', art: 'burger' },
+  BSH: { tagline: 'המבורגרים · חיפה', art: 'burger' },
+}
+
+export function restaurantCard(restaurantId: string): { tagline?: string; art: RestaurantArt } {
+  return cardCopy[restaurantId] ?? { art: 'plate' }
+}

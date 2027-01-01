@@ -9,6 +9,8 @@ export type ReservationStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED' | 'NO_S
 export type RestaurantSummary = {
   restaurantId: string
   name: string
+  openHour?: string
+  closeHour?: string
 }
 
 export type Restaurant = {
@@ -48,6 +50,8 @@ export type AvailabilityResult = {
 }
 
 export type CreateReservationInput = {
+  /** Defaults to the selected restaurant. */
+  restaurantId?: string
   customerName: string
   customerEmail?: string
   phone: string

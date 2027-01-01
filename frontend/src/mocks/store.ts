@@ -11,7 +11,7 @@ import type {
   UpdateTableInput,
 } from '../services/types'
 import { buildDemoReservations } from './demo'
-import { seedRestaurant, seedTables } from './seed'
+import { restaurantSeeds, type RestaurantSeed } from './seed'
 
 import { parseIsoDate, slotMinutes } from '../lib/dates'
 import { isLive, NO_SHOW_GRACE_MINUTES } from '../lib/noShow'
@@ -28,7 +28,7 @@ function cloneReservation(reservation: Reservation): Reservation {
   return { ...reservation }
 }
 
-const STORE_KEY = 'tableflow.mock.store.v3'
+const STORE_KEY = 'tableflow.mock.store.v4'
 
 type StoreSnapshot = {
   restaurant: Restaurant
@@ -38,11 +38,13 @@ type StoreSnapshot = {
   nextReservation: number
 }
 
-export function createMockStore(persist = false) {
-  let restaurant = cloneRestaurant(seedRestaurant)
-  let tables = seedTables.map(cloneTable)
+export function createMockStore(persist = false, seed: RestaurantSeed = restaurantSeeds[0]) {
+  const { restaurantId } = seed
+  const storeKey = `${STORE_KEY}.${restaurantId}`
+  let restaurant = cloneRestaurant(seed.restaurant)
+  let tables = seed.tables.map(cloneTable)
   const reservations = new Map<string, Reservation>()
-  let nextTableNumber = 7
+  let nextTableNumber = tables.length + 1
   let nextReservation = 1
 
   function save() {
@@ -56,14 +58,14 @@ export function createMockStore(persist = false) {
       nextTableNumber,
       nextReservation,
     }
-    sessionStorage.setItem(STORE_KEY, JSON.stringify(snapshot))
+    sessionStorage.setItem(storeKey, JSON.stringify(snapshot))
   }
 
   if (persist) {
-    const raw = sessionStorage.getItem(STORE_KEY)
+    const raw = sessionStorage.getItem(storeKey)
     if (!raw) {
       // Browser mock mode starts with a realistic week of bookings; tests start empty.
-      buildDemoReservations(restaurant, tables).forEach((reservation) => {
+      buildDemoReservations(restaurant, tables, restaurantId).forEach((reservation) => {
         reservations.set(reservation.reservationId, reservation)
       })
     }
@@ -78,7 +80,7 @@ export function createMockStore(persist = false) {
         nextTableNumber = snapshot.nextTableNumber
         nextReservation = snapshot.nextReservation
       } catch {
-        sessionStorage.removeItem(STORE_KEY)
+        sessionStorage.removeItem(storeKey)
       }
     }
   }
@@ -204,7 +206,8 @@ export function createMockStore(persist = false) {
       }
 
       const reservation: Reservation = {
-        reservationId: `mock${String(nextReservation).padStart(4, '0')}`,
+        reservationId: `mock-${restaurantId.toLowerCase()}-${String(nextReservation).padStart(4, '0')}`,
+        restaurantId,
         userId: input.userId,
         customerName: input.customerName,
         customerEmail: input.customerEmail ?? '',
@@ -223,6 +226,10 @@ export function createMockStore(persist = false) {
     },
 
     getReservation,
+
+    hasReservation(reservationId: string): boolean {
+      return reservations.has(reservationId)
+    },
 
     listReservationsForUser(userId: string): Reservation[] {
       return [...reservations.values()]
@@ -339,3 +346,24 @@ export function createMockStore(persist = false) {
 }
 
 export type MockStore = ReturnType<typeof createMockStore>
+
+/** One store per demo restaurant. `selectedId` is used when a call names no restaurant. */
+export function createMockStores(persist: boolean, selectedId: () => string) {
+  const stores = new Map(restaurantSeeds.map((seed) => [seed.restaurantId, createMockStore(persist, seed)]))
+
+  return {
+    entries: () => [...stores.entries()],
+    of(restaurantId = selectedId()): MockStore {
+      const store = stores.get(restaurantId)
+      if (!store) throw new ApiError(404, `Restaurant '${restaurantId}' not found`)
+      return store
+    },
+    holding(reservationId: string): MockStore {
+      const store = [...stores.values()].find((item) => item.hasReservation(reservationId))
+      if (!store) throw new ApiError(404, `Reservation ${reservationId} was not found`)
+      return store
+    },
+  }
+}
+
+export type MockStores = ReturnType<typeof createMockStores>

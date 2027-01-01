@@ -1,26 +1,25 @@
 // Implements: F-01, F-02 (restaurant details, availability search, automatic table assignment)
 import { useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useRestaurantId } from '../../app/useRestaurantId'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useServices } from '../../app/useServices'
-import { RestaurantPicker } from '../../components/RestaurantPicker'
 import { restaurantCopy } from '../../content/restaurant'
 import { addDays, formatLongDate, partyLabel, todayIso } from '../../lib/dates'
 import { generateTimeSlots } from '../../lib/slots'
 import { useResource } from '../../lib/useResource'
+import { ClosingNote } from '../booking/ClosingNote'
 import { DayStrip, GuestStepper, SlotGrid, type SlotState } from '../booking/pickers'
 import { DAY_COUNT, slotStarted } from '../booking/slotRules'
 import { useDayAvailability } from '../booking/useDayAvailability'
-import styles from './HomePage.module.css'
-import { PlateArt } from './PlateArt'
+import { RestaurantArt } from './RestaurantArt'
+import styles from './RestaurantPage.module.css'
 
-export function HomePage() {
+export function RestaurantPage() {
   // Remount on a switch so hours, slots and the chosen time start fresh.
-  const restaurantId = useRestaurantId()
-  return <RestaurantHome key={restaurantId} restaurantId={restaurantId} />
+  const { restaurantId = '' } = useParams()
+  return <RestaurantBooking key={restaurantId} restaurantId={restaurantId} />
 }
 
-function RestaurantHome({ restaurantId }: { restaurantId: string }) {
+function RestaurantBooking({ restaurantId }: { restaurantId: string }) {
   const { restaurant } = useServices()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -36,10 +35,10 @@ function RestaurantHome({ restaurantId }: { restaurantId: string }) {
   })
   const [time, setTime] = useState<string | null>(null)
 
-  const profile = useResource(() => restaurant.getRestaurant(), 'restaurant')
+  const profile = useResource(() => restaurant.getRestaurant(restaurantId), 'restaurant')
   const slots = useMemo(() => (profile.data ? generateTimeSlots(profile.data) : []), [profile.data])
 
-  const day = useDayAvailability(date, guests, slots)
+  const day = useDayAvailability(date, guests, slots, undefined, restaurantId)
   // The presentation copy describes the original restaurant only.
   const copy = restaurantId === 'MAIN' ? restaurantCopy : null
 
@@ -65,14 +64,16 @@ function RestaurantHome({ restaurantId }: { restaurantId: string }) {
 
   function continueBooking() {
     if (!time || !canContinue) return
-    const params = new URLSearchParams({ date, time, guests: String(guests) })
+    const params = new URLSearchParams({ restaurant: restaurantId, date, time, guests: String(guests) })
     navigate(`/book?${params.toString()}`)
   }
 
   if (profile.error && !profile.data) {
     return (
       <main className={styles.page}>
-        <RestaurantPicker />
+        <Link to="/" className={styles.back}>
+          כל המסעדות
+        </Link>
         <div className={styles.notice} role="alert">
           <p className={styles.noticeTitle}>לא הצלחנו לטעון את פרטי המסעדה</p>
           <p className={styles.noticeBody}>{profile.error}</p>
@@ -91,8 +92,10 @@ function RestaurantHome({ restaurantId }: { restaurantId: string }) {
     <main className={styles.page}>
       <div className={styles.layout}>
         <section className={styles.about} aria-labelledby="restaurant-name">
-          <RestaurantPicker />
-          <PlateArt className={styles.hero} />
+          <Link to="/" className={styles.back}>
+            כל המסעדות
+          </Link>
+          <RestaurantArt restaurantId={restaurantId} className={styles.hero} />
           {info ? (
             <>
               {copy ? (
@@ -154,6 +157,7 @@ function RestaurantHome({ restaurantId }: { restaurantId: string }) {
 
           <div className={styles.block}>
             <SlotGrid date={date} slots={slots} value={time} stateOf={stateOf} ready={day.ready} onChange={setTime} />
+            <ClosingNote time={time} profile={profile.data} />
             {day.error ? (
               <p className={styles.inlineError} role="alert">
                 {day.error}{' '}

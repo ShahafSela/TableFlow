@@ -38,6 +38,14 @@ describe('http services', () => {
     expect(request.mock.calls[2][0]).toContain('restaurantId=BSH')
   })
 
+  it('books at the restaurant named in the booking, not the selected one', async () => {
+    const request = vi.fn().mockResolvedValue({})
+    await createHttpReservationService({ request } as unknown as ApiClient, () => 'BSTLV').create({
+      restaurantId: 'BSH', customerName: 'Dana', phone: '0501234567', date: '2026-12-24', timeSlot: '20:00', guests: 2, tableId: '1',
+    })
+    expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({ restaurantId: 'BSH' })
+  })
+
   it('asks for the open times of a whole day in one request', async () => {
     const request = vi.fn().mockResolvedValue({ openTimes: ['18:00', '18:15'] })
     const service = createHttpAvailabilityService({ request } as unknown as ApiClient, () => 'BSTLV')

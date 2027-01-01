@@ -323,7 +323,7 @@ class PatchReservationTest(unittest.TestCase):
         cases = (
             ({"timeSlot": "19:00"}, self.booking(status="CHECKED_IN"), 409),
             ({"date": "2020-01-01"}, None, 400),
-            ({"timeSlot": "21:00"}, None, 400),
+            ({"timeSlot": "21:45"}, None, 400),
             ({"tableId": "9"}, None, 404),
             ({"tableId": "off"}, None, 409),
             ({"guests": 9}, None, 400),

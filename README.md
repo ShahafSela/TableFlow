@@ -41,7 +41,7 @@ npm install
 npm run dev
 ```
 
-With no configuration it runs on mock data, which has a single restaurant, so the picker is hidden. [frontend/.env.example](frontend/.env.example) lists the settings for connecting to the live API.
+With no configuration it runs on mock data with the same three restaurants. [frontend/.env.example](frontend/.env.example) lists the settings for connecting to the live API.
 
 ## Test
 

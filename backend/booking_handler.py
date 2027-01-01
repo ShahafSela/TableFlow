@@ -60,7 +60,12 @@ def list_restaurants():
         query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
     restaurants = [
-        {"restaurantId": item["PK"].removeprefix("RESTAURANT#"), "name": item.get("name", "")}
+        {
+            "restaurantId": item["PK"].removeprefix("RESTAURANT#"),
+            "name": item.get("name", ""),
+            "openHour": item.get("openHour"),
+            "closeHour": item.get("closeHour"),
+        }
         for item in items
     ]
     return _response(200, {"restaurants": sorted(restaurants, key=lambda r: r["name"])})
@@ -117,7 +122,7 @@ def find_alternative_slots(
         # Skip dates that cross midnight or fail opening-hours / past-time checks
         if candidate_dt.strftime("%Y-%m-%d") != date_str:
             continue
-        if validate_booking_time(date_str, candidate_time, open_hour, close_hour, duration_minutes):
+        if validate_booking_time(date_str, candidate_time, open_hour, close_hour):
             continue
 
         slots = get_interval_slots(candidate_time, duration_minutes=duration_minutes, step_minutes=15)
@@ -184,7 +189,7 @@ def find_open_times(
     starts = [
         slot
         for slot in get_interval_slots("00:00", duration_minutes=24 * 60)
-        if not validate_booking_time(date_str, slot, open_hour, close_hour, duration_minutes)
+        if not validate_booking_time(date_str, slot, open_hour, close_hour)
     ]
     if not starts or not matching_tables:
         return []
@@ -240,7 +245,6 @@ def get_availability(query_params: dict):
             time_str,
             config.get("openHour", "12:00"),
             config.get("closeHour", "23:00"),
-            duration_minutes,
         )
         if error_msg:
             return _response(400, {"message": error_msg})
@@ -363,7 +367,6 @@ def create_reservation(event):
         time_slot,
         config.get("openHour", "12:00"),
         config.get("closeHour", "23:00"),
-        duration_minutes,
     )
     if error_msg:
         return _response(400, {"message": error_msg})
@@ -605,7 +608,6 @@ def update_reservation(event, reservation_id: str):
             time_slot,
             config.get("openHour", "12:00"),
             config.get("closeHour", "23:00"),
-            duration_minutes,
         )
         if error_msg:
             return _response(400, {"message": error_msg})

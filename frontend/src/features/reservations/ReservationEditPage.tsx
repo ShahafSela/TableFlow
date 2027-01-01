@@ -11,6 +11,7 @@ import { generateTimeSlots } from '../../lib/slots'
 import { useResource } from '../../lib/useResource'
 import type { Reservation, Restaurant } from '../../services/types'
 import pages from '../../styles/pages.module.css'
+import { ClosingNote } from '../booking/ClosingNote'
 import { DayStrip, GuestStepper, SlotGrid, type SlotState } from '../booking/pickers'
 import { slotStarted } from '../booking/slotRules'
 import { useDayAvailability } from '../booking/useDayAvailability'
@@ -118,6 +119,7 @@ function EditForm({ item, profile }: { item: Reservation; profile: Restaurant })
       />
       <div className={pages.stack}>
         <SlotGrid date={date} slots={slots} value={time} stateOf={stateOf} ready={day.ready} onChange={setTime} />
+        <ClosingNote time={time} profile={profile} />
         {day.error ? <RetryBanner message={day.error} onRetry={day.reload} /> : null}
       </div>
       <Button block disabled={pending || !canSave} onClick={() => void save()}>

@@ -30,6 +30,21 @@
 
 /* ---------- About ---------- */
 
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  margin-bottom: 4px;
+  color: var(--accent);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.back::before {
+  content: '→';
+  margin-inline-end: 6px;
+}
+
 .hero {
   display: block;
   width: 100%;

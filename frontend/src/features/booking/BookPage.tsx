@@ -13,6 +13,7 @@ import { nearbySlots } from '../../lib/nearbySlots'
 import { useResource } from '../../lib/useResource'
 import { isValidDate, isValidEmail, isValidGuestCount, isValidPhone, isValidTime } from '../../lib/validation'
 import { ApiError } from '../../services/errors'
+import { ClosingNote } from './ClosingNote'
 import pages from '../../styles/pages.module.css'
 
 export function BookPage() {
@@ -20,6 +21,7 @@ export function BookPage() {
   const { session } = useAuth()
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  const restaurantId = params.get('restaurant') ?? ''
   const date = params.get('date') ?? ''
   const time = params.get('time') ?? ''
   const guests = Number(params.get('guests') ?? '0')
@@ -31,15 +33,15 @@ export function BookPage() {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [alternatives, setAlternatives] = useState<string[] | null>(null)
-  const profile = useResource(() => restaurant.getRestaurant(), 'restaurant')
+  const profile = useResource(() => restaurant.getRestaurant(restaurantId || undefined), 'restaurant')
 
-  if (!isValidDate(date) || !isValidTime(time) || !isValidGuestCount(guests)) {
+  if (!restaurantId || !isValidDate(date) || !isValidTime(time) || !isValidGuestCount(guests)) {
     return (
       <main className={pages.narrow}>
         <EmptyState
           title="חסרים פרטי הזמנה"
-          body="בחרו תאריך, שעה ומספר סועדים כדי להמשיך."
-          action={<ButtonLink to="/">לבחירת מועד</ButtonLink>}
+          body="בחרו מסעדה, תאריך, שעה ומספר סועדים כדי להמשיך."
+          action={<ButtonLink to="/">לבחירת מסעדה</ButtonLink>}
         />
       </main>
     )
@@ -50,7 +52,7 @@ export function BookPage() {
   const emailError = touched && email && !isValidEmail(email) ? 'כתובת אימייל לא תקינה' : undefined
 
   async function findAlternatives() {
-    return nearbySlots(await availability.getOpenTimes({ date, guests }), time)
+    return nearbySlots(await availability.getOpenTimes({ restaurantId, date, guests }), time)
   }
 
   async function onSubmit(event: FormEvent) {
@@ -62,8 +64,9 @@ export function BookPage() {
     setError(null)
     setAlternatives(null)
     try {
-      const result = await withSmallestTable(availability, { date, time, guests }, (tableId) =>
+      const result = await withSmallestTable(availability, { restaurantId, date, time, guests }, (tableId) =>
         reservations.create({
+          restaurantId,
           customerName: name.trim(),
           customerEmail: email.trim() || undefined,
           phone: phone.trim(),
@@ -115,7 +118,8 @@ export function BookPage() {
           <dd>{guests}</dd>
         </div>
       </dl>
-      <ButtonLink to={`/?${backQuery}`} variant="ghost" small>
+      <ClosingNote time={time} profile={profile.data} />
+      <ButtonLink to={`/restaurants/${encodeURIComponent(restaurantId)}?${backQuery}`} variant="ghost" small>
         שינוי מועד
       </ButtonLink>
 
@@ -134,7 +138,7 @@ export function BookPage() {
                 onClick={() => {
                   setError(null)
                   setAlternatives(null)
-                  navigate(`/book?${new URLSearchParams({ date, time: slot, guests: String(guests) })}`, {
+                  navigate(`/book?${new URLSearchParams({ restaurant: restaurantId, date, time: slot, guests: String(guests) })}`, {
                     replace: true,
                   })
                 }}

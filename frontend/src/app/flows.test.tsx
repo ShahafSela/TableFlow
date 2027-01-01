@@ -16,7 +16,7 @@ describe('flows', () => {
 
   it('books through sign-in, then cancels', async () => {
     const user = userEvent.setup()
-    renderApp(`/book?date=${addDays(todayIso(), 2)}&time=19:30&guests=2`)
+    renderApp(`/book?restaurant=MAIN&date=${addDays(todayIso(), 2)}&time=19:30&guests=2`)
 
     await signIn(user, 'customer@tableflow.local')
     await user.type(await screen.findByLabelText('שם מלא'), 'דנה ישראלי')

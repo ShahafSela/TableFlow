@@ -27,7 +27,7 @@ it('confirms a live booking without reading it back', async () => {
   render(
     <ServicesProvider services={services}>
       <AuthProvider>
-        <MemoryRouter initialEntries={[`/book?date=${addDays(todayIso(), 2)}&time=19:30&guests=2`]}>
+        <MemoryRouter initialEntries={[`/book?restaurant=MAIN&date=${addDays(todayIso(), 2)}&time=19:30&guests=2`]}>
           <AppRouter />
         </MemoryRouter>
       </AuthProvider>

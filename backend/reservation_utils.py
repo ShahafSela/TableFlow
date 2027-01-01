@@ -9,6 +9,9 @@ from botocore.exceptions import ClientError
 
 scheduler = boto3.client("scheduler")
 ISRAEL_TZ = ZoneInfo("Asia/Jerusalem")
+# The last booking of the day starts this long before closing, even if the seating runs past it.
+# Keep in step with LAST_BOOKING_MINUTES in frontend/src/lib/slots.ts
+LAST_BOOKING_MINUTES = 30
 
 
 # Implements: F-02, F-03, F-06, F-10
@@ -25,7 +28,7 @@ def get_interval_slots(start_time: str, duration_minutes: int = 90, step_minutes
     ]
 
 # Implements: F-02, F-03, F-06, F-10
-def validate_booking_time(date_str: str, time_str: str, open_hour: str, close_hour: str, duration_minutes: int = 90) -> str | None:
+def validate_booking_time(date_str: str, time_str: str, open_hour: str, close_hour: str) -> str | None:
     """
     מחזיר הודעת שגיאה אם הזמן לא תקין, או None אם הכל תקין.
     """
@@ -46,8 +49,11 @@ def validate_booking_time(date_str: str, time_str: str, open_hour: str, close_ho
 
     open_dt = datetime.strptime(f"{date_str} {open_hour}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
     close_dt = datetime.strptime(f"{date_str} {close_hour}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
-    if booking_dt < open_dt or (booking_dt + timedelta(minutes=duration_minutes)) > close_dt:
-        return f"Booking must fit within opening hours ({open_hour}-{close_hour})"
+    if booking_dt < open_dt or booking_dt + timedelta(minutes=LAST_BOOKING_MINUTES) > close_dt:
+        return (
+            f"Booking must start within opening hours ({open_hour}-{close_hour}), "
+            f"at least {LAST_BOOKING_MINUTES} minutes before closing"
+        )
 
     return None
 

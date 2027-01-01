@@ -11,7 +11,7 @@ import type {
   ReservationService,
   RestaurantService,
 } from './interfaces'
-import type { MockStore } from '../mocks/store'
+import type { MockStores } from '../mocks/store'
 import type {
   CreateReservationInput,
   ManagerReservationAction,
@@ -25,23 +25,30 @@ async function requireSession(auth: AuthService) {
   return session
 }
 
-export function createMockRestaurantService(store: MockStore, restaurantId: string): RestaurantService {
+export function createMockRestaurantService(stores: MockStores): RestaurantService {
   return {
     async listRestaurants() {
-      return [{ restaurantId, name: store.getRestaurant().name }]
+      return stores
+        .entries()
+        .map(([restaurantId, store]) => {
+          const { name, openHour, closeHour } = store.getRestaurant()
+          return { restaurantId, name, openHour, closeHour }
+        })
+        .sort((a, b) => a.name.localeCompare(b.name))
     },
-    async getRestaurant() {
-      return store.getRestaurant()
+    async getRestaurant(restaurantId) {
+      return stores.of(restaurantId).getRestaurant()
     },
   }
 }
 
-export function createMockAvailabilityService(store: MockStore): AvailabilityService {
+export function createMockAvailabilityService(stores: MockStores): AvailabilityService {
   return {
     async getAvailability(query) {
-      return store.getAvailability(query)
+      return stores.of(query.restaurantId).getAvailability(query)
     },
     async getOpenTimes(query) {
+      const store = stores.of(query.restaurantId)
       return generateTimeSlots(store.getRestaurant()).filter(
         (time) =>
           !slotStarted(query.date, time, new Date()) &&
@@ -52,7 +59,7 @@ export function createMockAvailabilityService(store: MockStore): AvailabilitySer
 }
 
 export function createMockReservationService(
-  store: MockStore,
+  stores: MockStores,
   auth: AuthService,
 ): ReservationService {
   return {
@@ -61,7 +68,7 @@ export function createMockReservationService(
         throw new ApiError(400, 'Missing required field: tableId')
       }
       const session = await requireSession(auth)
-      const reservation = store.createReservation({
+      const reservation = stores.of(input.restaurantId).createReservation({
         ...input,
         userId: session.sub,
         customerEmail: input.customerEmail ?? session.email,
@@ -78,12 +85,12 @@ export function createMockReservationService(
 
     async listMine() {
       const session = await requireSession(auth)
-      return store.listReservationsForUser(session.sub)
+      return stores.entries().flatMap(([, store]) => store.listReservationsForUser(session.sub))
     },
 
     async getById(id: string) {
       const session = await requireSession(auth)
-      const reservation = store.getReservation(id)
+      const reservation = stores.holding(id).getReservation(id)
       if (reservation.userId !== session.sub) {
         throw new ApiError(404, `Reservation ${id} was not found`)
       }
@@ -92,17 +99,17 @@ export function createMockReservationService(
 
     async update(id, input) {
       const session = await requireSession(auth)
-      return store.updateReservation(id, session.sub, input)
+      return stores.holding(id).updateReservation(id, session.sub, input)
     },
 
     async cancel(id: string) {
       const session = await requireSession(auth)
-      store.cancelReservation(id, session.sub)
+      stores.holding(id).cancelReservation(id, session.sub)
     },
   }
 }
 
-export function createMockAdminService(store: MockStore, auth: AuthService): AdminService {
+export function createMockAdminService(stores: MockStores, auth: AuthService): AdminService {
   async function requireManager() {
     const session = await requireSession(auth)
     if (!session.groups.includes('Managers')) {
@@ -114,6 +121,7 @@ export function createMockAdminService(store: MockStore, auth: AuthService): Adm
   return {
     async listReservations(query) {
       await requireManager()
+      const store = stores.of()
       const reservations = store.listReservationsInRange(query.from, query.to)
       const activeIds = new Set(store.listTables().filter((table) => table.isActive).map((table) => table.tableId))
       const { openHour, closeHour, slotDurationMinutes } = store.getRestaurant()
@@ -137,32 +145,32 @@ export function createMockAdminService(store: MockStore, auth: AuthService): Adm
 
     async patchReservation(id: string, action: ManagerReservationAction) {
       await requireManager()
-      return store.patchReservationAsManager(id, action)
+      return stores.of().patchReservationAsManager(id, action)
     },
 
     async markNoShow(id: string) {
       await requireManager()
-      store.markNoShow(id, new Date())
+      stores.of().markNoShow(id, new Date())
     },
 
     async listTables() {
       await requireManager()
-      return store.listTables()
+      return stores.of().listTables()
     },
 
     async createTable(input) {
       await requireManager()
-      return store.createTable(input)
+      return stores.of().createTable(input)
     },
 
     async updateTable(tableId, input) {
       await requireManager()
-      return store.updateTable(tableId, input)
+      return stores.of().updateTable(tableId, input)
     },
 
     async updateRestaurant(input) {
       await requireManager()
-      return store.updateRestaurant(input)
+      return stores.of().updateRestaurant(input)
     },
   }
 }
