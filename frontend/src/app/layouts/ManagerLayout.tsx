@@ -1,5 +1,6 @@
 // Implements: F-07, F-08, F-09, F-10 (manager shell and navigation)
 import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Logo } from '../../components/Logo'
 import { RestaurantPicker } from '../../components/RestaurantPicker'
 import { useResource } from '../../lib/useResource'
 import { useAuth } from '../useAuth'
@@ -25,7 +26,7 @@ export function ManagerLayout() {
       <aside className={styles.sidebar}>
         <div className={styles.brandBlock}>
           <Link to="/admin" className={styles.brand}>
-            TableFlow
+            <Logo className={styles.logo} />
           </Link>
           <p className={styles.venue}>{profile.data?.name ?? '\u00a0'}</p>
         </div>

@@ -257,8 +257,8 @@
   margin-inline-start: 6px;
   padding: 1px 6px;
   border-radius: var(--r-pill);
-  background: var(--ink);
-  color: #fff;
+  background: var(--coral);
+  color: var(--ink);
   font-size: 10px;
   font-weight: 700;
   vertical-align: 1px;
@@ -494,7 +494,7 @@
 }
 
 .bar[data-today='true'] .barFill {
-  background: var(--accent);
+  background: var(--coral);
 }
 
 .bar[data-today='true'] .barValue,

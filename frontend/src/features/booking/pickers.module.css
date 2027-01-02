@@ -90,13 +90,13 @@
 }
 
 .day[aria-checked='true'] {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #fff;
+  background: var(--coral);
+  border-color: var(--coral);
+  color: var(--ink);
 }
 
 .day[aria-checked='true'] .dayName {
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
 }
 
 /* Time slots */
@@ -146,9 +146,9 @@
 }
 
 .slot[aria-checked='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--coral);
+  border-color: var(--coral);
+  color: var(--ink);
 }
 
 .emptyDay {

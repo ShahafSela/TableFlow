@@ -26,7 +26,7 @@
 .listItem { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 
 /* Confirmation */
-.mark { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.mark { display: grid; place-items: center; margin: 7px; width: 56px; height: 56px; border-radius: 50%; background: var(--coral); color: #fff; font-size: 28px; font-weight: 700; box-shadow: 0 0 0 4px var(--paper), 0 0 0 7px var(--accent); }
 .timeline { margin: 0; padding: 0; list-style: none; }
 .timeline li { position: relative; padding: 0 24px 18px 0; }
 .timeline li::before { content: ''; position: absolute; top: 6px; right: 0; width: 10px; height: 10px; border: 2px solid var(--accent); border-radius: 50%; }
