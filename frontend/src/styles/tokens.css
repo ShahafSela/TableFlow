@@ -8,19 +8,22 @@
   --sand: #ece5d6;
 
   /* Ink */
-  --ink: #16181d;
-  --ink-2: #55585e;
-  --ink-3: #8b8d89;
+  --ink: #14211c;
+  --ink-2: #4f5b55;
+  --ink-3: #848d87;
 
   /* Lines */
   --line: #e6e4dc;
   --line-strong: #d4d2c9;
 
-  /* Accent */
+  /* Logo green: buttons, links and other actions */
   --accent: #1e5b47;
   --accent-hover: #174a39;
   --accent-soft: #e8f0eb;
   --accent-mid: #b9d2c5;
+
+  /* Logo coral: the chosen or current item. Put --ink on it, white is too faint. */
+  --coral: #ff6b4a;
 
   /* Status */
   --danger: #b42318;
