@@ -1,7 +1,7 @@
 // Implements: F-07
 import { ApiError } from '../errors'
 import type { AuthService } from '../interfaces'
-import type { AuthSession, ConfirmSignUpInput, SignInInput, SignUpInput } from '../types'
+import type { AuthSession, ConfirmSignUpInput, ResetPasswordInput, SignInInput, SignUpInput } from '../types'
 import { mockUsers } from '../../mocks/users'
 import { passwordIssues } from '../../lib/validation'
 
@@ -103,6 +103,24 @@ export function createMockAuthService(): AuthService {
       }
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
       return session
+    },
+
+    async requestPasswordReset(): Promise<void> {
+      // Nothing is sent in demo mode; the screen shows the code.
+    },
+
+    async resetPassword(input: ResetPasswordInput): Promise<void> {
+      const users = readUsers()
+      const user = users.find((candidate) => candidate.email === input.email)
+      if (!user || input.code !== '123456') {
+        throw new ApiError(400, 'קוד האימות שגוי. במצב הדגמה השתמשו ב־123456')
+      }
+      const issues = passwordIssues(input.password)
+      if (issues.length > 0) {
+        throw new ApiError(400, `הסיסמה חייבת לכלול ${issues.join(', ')}`)
+      }
+      user.password = input.password
+      writeUsers(users)
     },
 
     async signOut(): Promise<void> {

@@ -48,6 +48,7 @@ function RestaurantBooking({ restaurantId }: { restaurantId: string }) {
   }
 
   const openSlots = day.ready ? slots.filter((slot) => stateOf(slot) === 'open') : []
+  const allPast = slots.every((slot) => stateOf(slot) === 'past')
   const canContinue = time !== null && openSlots.includes(time)
   const nextIso = addDays(date, 1)
   const hasNextDay = nextIso < addDays(todayIso(), DAY_COUNT)
@@ -167,7 +168,7 @@ function RestaurantBooking({ restaurantId }: { restaurantId: string }) {
               </p>
             ) : day.ready && openSlots.length === 0 ? (
               <div className={styles.emptyDay}>
-                <p>אין שולחנות פנויים ל{partyLabel(guests)} ביום הזה.</p>
+                {allPast ? null : <p>אין שולחנות פנויים ל{partyLabel(guests)} ביום הזה.</p>}
                 {hasNextDay ? (
                   <button type="button" className={styles.textButton} onClick={() => pickDate(nextIso)}>
                     לבדוק את {formatLongDate(nextIso)}

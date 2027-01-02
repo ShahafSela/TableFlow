@@ -1,7 +1,7 @@
 // Implements: F-02, F-03, F-06, F-07, F-09, F-10 (end-to-end flows on mock services)
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { addDays, todayIso } from '../lib/dates'
 import { renderApp } from '../test/renderApp'
 
@@ -13,6 +13,7 @@ async function signIn(user: ReturnType<typeof userEvent.setup>, email: string) {
 
 describe('flows', () => {
   beforeEach(() => sessionStorage.clear())
+  afterEach(cleanup)
 
   it('books through sign-in, then cancels', async () => {
     const user = userEvent.setup()
@@ -54,6 +55,29 @@ describe('flows', () => {
     renderApp('/login?next=%2Fadmin')
     await signIn(user, 'customer@tableflow.local')
     expect(await screen.findByRole('heading', { name: 'אין הרשאה' })).toBeInTheDocument()
+  })
+
+  it('replaces a forgotten password and keeps the destination', async () => {
+    const user = userEvent.setup()
+    renderApp('/login?next=%2Freservations')
+    await user.type(await screen.findByLabelText('אימייל'), 'customer@tableflow.local')
+    await user.click(screen.getByRole('link', { name: 'שכחתי סיסמה' }))
+
+    expect(await screen.findByLabelText('אימייל')).toHaveValue('customer@tableflow.local')
+    await user.click(screen.getByRole('button', { name: 'שליחת קוד' }))
+    await user.type(await screen.findByLabelText('קוד אימות'), '000000')
+    await user.type(screen.getByLabelText('סיסמה חדשה'), 'Changed22')
+    await user.click(screen.getByRole('button', { name: 'שמירת הסיסמה' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('קוד האימות שגוי')
+
+    await user.clear(screen.getByLabelText('קוד אימות'))
+    await user.type(screen.getByLabelText('קוד אימות'), '123456')
+    await user.click(screen.getByRole('button', { name: 'שמירת הסיסמה' }))
+
+    expect(await screen.findByText('הסיסמה הוחלפה. אפשר להתחבר.')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('סיסמה'), 'Changed22')
+    await user.click(screen.getByRole('button', { name: 'כניסה' }))
+    expect(await screen.findByRole('heading', { name: 'ההזמנות שלי' })).toBeInTheDocument()
   })
 
   it('explains a refused sign-in and offers email verification', async () => {
