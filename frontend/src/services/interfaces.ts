@@ -11,6 +11,7 @@ import type {
   DayAvailabilityQuery,
   ManagerReservationAction,
   Reservation,
+  ResetPasswordInput,
   Restaurant,
   RestaurantSummary,
   RestaurantTable,
@@ -56,6 +57,9 @@ export interface AuthService {
   signUp(input: SignUpInput): Promise<void>
   confirmSignUp(input: ConfirmSignUpInput): Promise<void>
   signIn(input: SignInInput): Promise<AuthSession>
+  /** Emails a code. Resolves for unknown addresses too, so it never reveals who has an account. */
+  requestPasswordReset(email: string): Promise<void>
+  resetPassword(input: ResetPasswordInput): Promise<void>
   signOut(): Promise<void>
   getSession(): Promise<AuthSession | null>
   getIdToken(): Promise<string | null>

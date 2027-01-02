@@ -79,6 +79,7 @@ export function SlotGrid({
   ready: boolean
   onChange: (slot: string) => void
 }) {
+  const upcoming = slots.filter((slot) => stateOf(slot) !== 'past')
   return (
     <>
       <div className={styles.row}>
@@ -93,9 +94,11 @@ export function SlotGrid({
             <span key={index} className={`${styles.slot} ${styles.slotSkeleton}`} />
           ))}
         </div>
+      ) : upcoming.length === 0 ? (
+        <p className={styles.hint}>שעות ההזמנה ליום הזה כבר עברו.</p>
       ) : (
         <div className={`${styles.slots}${ready ? '' : ` ${styles.pending}`}`} role="radiogroup" aria-labelledby="time-label">
-          {slots.map((slot) => {
+          {upcoming.map((slot) => {
             const state = ready ? stateOf(slot) : 'open'
             const blocked = !ready || state !== 'open'
             return (
@@ -105,7 +108,7 @@ export function SlotGrid({
                 role="radio"
                 aria-checked={value === slot}
                 aria-disabled={blocked}
-                aria-label={state === 'full' ? `${slot}, תפוס` : state === 'past' ? `${slot}, עבר` : slot}
+                aria-label={state === 'full' ? `${slot}, תפוס` : slot}
                 data-state={state}
                 className={styles.slot}
                 onClick={() => {

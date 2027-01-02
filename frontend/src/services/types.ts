@@ -174,6 +174,12 @@ export type SignUpInput = {
   password: string
 }
 
+export type ResetPasswordInput = {
+  email: string
+  code: string
+  password: string
+}
+
 export type ConfirmSignUpInput = {
   email: string
   code: string

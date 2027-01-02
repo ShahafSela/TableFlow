@@ -16,7 +16,7 @@ export function LoginPage() {
   const { signIn } = useAuth()
   const { mode } = useServices()
   const navigate = useNavigate()
-  const verified = (useLocation().state as { verified?: boolean } | null)?.verified
+  const arrival = useLocation().state as { verified?: boolean; passwordReset?: boolean } | null
   const [params] = useSearchParams()
   const next = safeNext(params.get('next'))
   const [email, setEmail] = useState(params.get('email') ?? '')
@@ -52,11 +52,15 @@ export function LoginPage() {
     <main className={pages.narrow}>
       <h1 className={pages.title}>כניסה</h1>
       <p className={pages.lead}>{next?.startsWith('/book') ? 'נשאר רק להתחבר כדי לשמור את השולחן.' : 'התחברו כדי להזמין שולחן ולנהל את ההזמנות שלכם.'}</p>
-      {verified ? <Banner tone="info">האימייל אומת. אפשר להתחבר.</Banner> : null}
+      {arrival?.passwordReset ? <Banner tone="info">הסיסמה הוחלפה. אפשר להתחבר.</Banner> : null}
+      {arrival?.verified ? <Banner tone="info">האימייל אומת. אפשר להתחבר.</Banner> : null}
       {error ? <Banner>{error}</Banner> : null}
       <form className={pages.form} onSubmit={onSubmit} noValidate>
         <TextField label="אימייל" type="email" dir="ltr" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <TextField label="סיסמה" type="password" dir="ltr" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <Link className={`${pages.link} ${pages.muted}`} to={authPath('/forgot-password', { email: email.trim(), next })}>
+          שכחתי סיסמה
+        </Link>
         <Button type="submit" block disabled={pending}>
           {pending ? 'נכנסים…' : 'כניסה'}
         </Button>

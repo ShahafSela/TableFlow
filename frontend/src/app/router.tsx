@@ -4,6 +4,7 @@ import { AdminReservationsPage } from '../features/admin/AdminReservationsPage'
 import { AdminSettingsPage } from '../features/admin/AdminSettingsPage'
 import { AdminTablesPage } from '../features/admin/AdminTablesPage'
 import { ConfirmPage } from '../features/auth/ConfirmPage'
+import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { SignupPage } from '../features/auth/SignupPage'
 import { BookPage } from '../features/booking/BookPage'
@@ -86,6 +87,7 @@ export function AppRouter() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/confirm" element={<ConfirmPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       </Route>
       <Route
         element={

@@ -1,6 +1,6 @@
 // Implements: F-07
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { AuthSession, ConfirmSignUpInput, SignInInput, SignUpInput } from '../services/types'
+import type { AuthSession, ConfirmSignUpInput, ResetPasswordInput, SignInInput, SignUpInput } from '../services/types'
 import { AuthContext } from './authContextValue'
 import { useServices } from './useServices'
 
@@ -40,6 +40,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       signUp: (input: SignUpInput) => auth.signUp(input),
       confirmSignUp: (input: ConfirmSignUpInput) => auth.confirmSignUp(input),
+      requestPasswordReset: (email: string) => auth.requestPasswordReset(email),
+      resetPassword: (input: ResetPasswordInput) => auth.resetPassword(input),
       signOut: async () => {
         await auth.signOut()
         setSession(null)

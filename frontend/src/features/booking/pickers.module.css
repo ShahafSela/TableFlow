@@ -133,8 +133,7 @@
   transform: scale(0.97);
 }
 
-.slot[data-state='full'],
-.slot[data-state='past'] {
+.slot[data-state='full'] {
   background: var(--sunken);
   border-color: transparent;
   color: var(--ink-3);

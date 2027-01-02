@@ -6,7 +6,7 @@ import {
 } from 'amazon-cognito-identity-js'
 import { ApiError } from '../errors'
 import type { AuthService } from '../interfaces'
-import type { AuthSession, ConfirmSignUpInput, SignInInput, SignUpInput } from '../types'
+import type { AuthSession, ConfirmSignUpInput, ResetPasswordInput, SignInInput, SignUpInput } from '../types'
 
 type CognitoAuthConfig = {
   userPoolId: string
@@ -22,7 +22,7 @@ const COGNITO_MESSAGES: Record<string, string> = {
   InvalidPasswordException: 'הסיסמה לא עומדת בדרישות: 8 תווים לפחות, אות גדולה, אות קטנה וספרה',
   CodeMismatchException: 'קוד האימות שגוי',
   ExpiredCodeException: 'תוקף קוד האימות פג',
-  PasswordResetRequiredException: 'נדרש איפוס סיסמה. פנו למסעדה.',
+  PasswordResetRequiredException: 'צריך להחליף סיסמה. לחצו על ״שכחתי סיסמה״.',
   LimitExceededException: 'יותר מדי ניסיונות. נסו שוב מאוחר יותר.',
   TooManyRequestsException: 'יותר מדי ניסיונות. נסו שוב מאוחר יותר.',
 }
@@ -115,6 +115,8 @@ export function createCognitoAuthService(config: CognitoAuthConfig): AuthService
             401,
             result.nextStep.signInStep === 'CONFIRM_SIGN_UP'
               ? COGNITO_MESSAGES.UserNotConfirmedException
+              : result.nextStep.signInStep === 'RESET_PASSWORD'
+              ? COGNITO_MESSAGES.PasswordResetRequiredException
               : 'החשבון דורש שלב התחברות נוסף שעדיין לא נתמך כאן',
           )
         }
@@ -125,6 +127,34 @@ export function createCognitoAuthService(config: CognitoAuthConfig): AuthService
         return session
       } catch (error) {
         throw toApiError(error, 401)
+      }
+    },
+
+    async requestPasswordReset(email: string): Promise<void> {
+      try {
+        await auth.resetPassword({ username: email })
+      } catch (error) {
+        const name = error instanceof Error ? error.name : ''
+        // Unknown or unverified address: no code is sent, and the screen must not reveal it.
+        if (name === 'UserNotFoundException' || name === 'InvalidParameterException') return
+        // Cognito's answer for an account whose first password was never set.
+        if (name === 'NotAuthorizedException') throw new ApiError(400, 'אי אפשר לאפס סיסמה לחשבון הזה. פנו למסעדה.')
+        throw toApiError(error, 400)
+      }
+    },
+
+    async resetPassword(input: ResetPasswordInput): Promise<void> {
+      try {
+        await auth.confirmResetPassword({
+          username: input.email,
+          confirmationCode: input.code,
+          newPassword: input.password,
+        })
+      } catch (error) {
+        if (error instanceof Error && error.name === 'UserNotFoundException') {
+          throw new ApiError(400, COGNITO_MESSAGES.CodeMismatchException)
+        }
+        throw toApiError(error, 400)
       }
     },
 

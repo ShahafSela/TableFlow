@@ -1,4 +1,4 @@
-// Implements: F-03, F-04, F-05 (confirmation; email services are not claimed until live)
+// Implements: F-03, F-04, F-05 (confirmation and what happens next)
 import { useLocation, useParams } from 'react-router-dom'
 import { useServices } from '../../app/useServices'
 import { ButtonLink } from '../../components/Button'
@@ -70,7 +70,7 @@ export function ConfirmedPage() {
           <span className={pages.muted}>
             {mode.dataMode === 'mock'
               ? 'שירות המיילים עדיין לא פעיל, לכן לא נשלחה הודעה.'
-              : 'אמורים להישלח לכתובת החשבון. השירות עדיין בהרצה, וייתכן שלא יגיעו.'}
+              : 'האישור יגיע לכתובת האימייל של החשבון, ולפני ההגעה נשלח תזכורת.'}
           </span>
         </li>
       </ol>

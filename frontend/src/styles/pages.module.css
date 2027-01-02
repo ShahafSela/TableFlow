@@ -11,7 +11,7 @@
 .equal { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .muted { margin: 0; color: var(--ink-2); font-size: var(--text-sm); }
 .num { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
-.link { color: var(--accent); font-weight: 700; text-underline-offset: 3px; }
+.link, .link.muted { color: var(--accent); font-weight: 700; text-underline-offset: 3px; }
 .card { display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
 .cardTitle { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); font-weight: 500; }
 
